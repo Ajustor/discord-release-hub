@@ -111,6 +111,7 @@ Secrets GitHub, environnement `production` :
 | `PI_HOST` | IP Tailscale du Pi (`tailscale ip -4`, ex. `100.x.y.z`) ou son nom MagicDNS |
 | `PI_USER` | utilisateur du Pi |
 | `PI_SSH_KEY` | contenu de `deploy_key` (clé privée) |
+| `PI_HOST_KEY` | clé d'hôte du Pi, épinglée : sortie de `ssh-keyscan -t ed25519 <PI_HOST>` lancée depuis une machine du tailnet (vérifier l'empreinte avec `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` sur le Pi) |
 | `DEPLOY_PATH` | ex. `/home/pi/release-hub` (doit contenir le `.env`) |
 
 ```bash
