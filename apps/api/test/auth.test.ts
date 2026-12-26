@@ -114,3 +114,15 @@ test('adresse non déclarée → PUBLIC_URL', async () => {
   const authorize = new URL(login.headers.get('location')!)
   expect(authorize.searchParams.get('redirect_uri')).toBe('https://hub.example.test/api/auth/callback')
 })
+
+test('session ouverte en HTTP sur le réseau local : 12 h au plus', async () => {
+  const LAN = 'http://192.168.1.50:8080'
+  const login = await ctx.app.handle(new Request(`${LAN}/api/auth/login`))
+  const state = new URL(login.headers.get('location')!).searchParams.get('state')
+  const cb = await ctx.app.handle(
+    new Request(`${LAN}/api/auth/callback?code=x&state=${state}`, { headers: { cookie: cookiesOf(login) } }),
+  )
+  const cookie = cb.headers.getSetCookie().find((c) => c.startsWith('drh_session='))!
+  const expires = new Date(/Expires=([^;]+)/i.exec(cookie)![1]!).getTime()
+  expect(expires - Date.now()).toBeLessThanOrEqual(12 * 3600 * 1000 + 5000)
+})

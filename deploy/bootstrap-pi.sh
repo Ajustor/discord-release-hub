@@ -14,7 +14,8 @@
 #   --no-push           ne pas appeler `gh`, même s'il est disponible
 #   --yes               aucune question : garde le .env existant / les valeurs par défaut
 #   --public-url URL    force PUBLIC_URL (défaut : https://<pi>.<tailnet>.ts.net via `tailscale serve`)
-#   --lan               rend aussi l'UI accessible depuis le réseau local (http://<ip-locale>:8080)
+#   --lan               rend aussi l'UI accessible depuis le réseau local (http://<ip-locale>:8080) ;
+#                       sans cette option, un accès local ouvert auparavant est refermé
 #   --https-port PORT   port HTTPS du tailnet pour l'UI (défaut : 443 ; ex. 8443 si 443 est déjà pris)
 #   --no-serve          ne pas configurer `tailscale serve`
 #
@@ -41,7 +42,7 @@ while [ $# -gt 0 ]; do
     --no-serve) SERVE=false; shift ;;
     --https-port) HTTPS_PORT=$2; shift 2 ;;
     --lan) LAN=true; shift ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Option inconnue : $1" >&2; exit 2 ;;
   esac
 done
@@ -146,16 +147,22 @@ ok "PUBLIC_URL=$PUBLIC_URL"
 REDIRECTS="$PUBLIC_URL/api/auth/callback"
 if $LAN; then
   # Adresse locale du Pi : celle de l'interface qui porte la route par défaut.
+  # (À réserver dans le DHCP de la box : si elle change, le conteneur web ne démarre plus.)
   LAN_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')
   if [ -n "$LAN_IP" ]; then
-    set_env WEB_BIND 0.0.0.0
-    EXTRA="http://$LAN_IP:$WEB_PORT,http://$(hostname).local:$WEB_PORT"
-    set_env EXTRA_URLS "$EXTRA"
-    REDIRECTS="$REDIRECTS ${EXTRA//,/\/api\/auth\/callback }/api/auth/callback"
-    ok "réseau local : http://$LAN_IP:$WEB_PORT (et http://$(hostname).local:$WEB_PORT)"
+    set_env WEB_LAN_BIND "$LAN_IP"
+    set_env WEB_LAN_PORT "$WEB_PORT"
+    set_env EXTRA_URLS "http://$LAN_IP:$WEB_PORT"
+    REDIRECTS="$REDIRECTS http://$LAN_IP:$WEB_PORT/api/auth/callback"
+    ok "réseau local : http://$LAN_IP:$WEB_PORT (HTTP en clair, sessions limitées à 12 h)"
   else
     warn "adresse locale introuvable : --lan ignoré"
   fi
+else
+  # Sans --lan : on referme explicitement un accès local ouvert lors d'un précédent lancement.
+  set_env WEB_LAN_BIND 127.0.0.1
+  set_env WEB_LAN_PORT 8081
+  set_env EXTRA_URLS ''
 fi
 ok "redirects OAuth2 à déclarer dans le portail Discord :"
 for r in $REDIRECTS; do echo "     $r"; done

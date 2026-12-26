@@ -98,7 +98,7 @@ bash bootstrap-pi.sh            # --no-push, --dir, --ref, --yes : voir --help
 
 L'UI n'est **pas exposée sur Internet** : le script lance `tailscale serve` (HTTPS, certificat Tailscale, tailnet uniquement) et remplit `PUBLIC_URL=https://<pi>.<tailnet>.ts.net` automatiquement (`--public-url` pour forcer une autre valeur, `--no-serve` pour ne pas toucher à Tailscale). Prérequis : MagicDNS et *HTTPS Certificates* activés (console → DNS).
 
-Accès depuis le réseau local : `bash bootstrap-pi.sh --lan` publie l'UI sur `http://<ip-locale>:8080` (et `http://<pi>.local:8080`) et remplit `EXTRA_URLS`. La connexion Discord fonctionne depuis chacune de ces adresses : déclarer aussi `<adresse>/api/auth/callback` dans les *Redirects* du portail.
+Accès depuis le réseau local : `bash bootstrap-pi.sh --lan` publie l'UI sur `http://<ip-locale>:8080` (liée à cette seule IP ; à réserver dans le DHCP de la box) et remplit `EXTRA_URLS`. HTTP en clair : les sessions ouvertes par cette adresse durent 12 h au plus. Relancer sans `--lan` referme l'accès. La connexion Discord y fonctionne aussi : déclarer `<adresse>/api/auth/callback` dans les *Redirects* du portail.
 
 Seules les règles d'accès Tailscale et le client OAuth se créent à la main (console), comme décrit ci-dessous.
 

@@ -39,6 +39,9 @@ services:
     # jamais en port brut.
     ports:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
+      # Accès réseau local (bootstrap-pi.sh --lan) : IP locale du Pi uniquement, jamais 0.0.0.0.
+      # Sans --lan, ce second port reste sur la boucle locale.
+      - "${WEB_LAN_BIND:-127.0.0.1}:${WEB_LAN_PORT:-8081}:80"
     logging: *logging
 
   # Optionnel : `docker compose --profile tunnel up -d` (TUNNEL_TOKEN dans .env).

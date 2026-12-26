@@ -56,7 +56,8 @@ export const authRoutes = (ctx: AppContext) => {
           set.status = 400
           return { error: 'invalid_state', message: 'Connexion expirée ou invalide, recommencez.' }
         }
-        const session = await ctx.auth.login(query.code, callbackOf(origin))
+        // En HTTP (réseau local), le cookie circule en clair : session courte.
+        const session = await ctx.auth.login(query.code, callbackOf(origin), origin.startsWith('https://') ? Infinity : 12)
         cookie[SESSION_COOKIE]!.set({
           ...cookieBase(origin),
           value: session.id,

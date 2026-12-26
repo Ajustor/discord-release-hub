@@ -51,7 +51,7 @@ export const createTestContext = (overrides: Partial<Config> = {}) => {
       `https://discord.test/authorize?state=${state}&redirect_uri=${encodeURIComponent(redirectUri)}`,
     exchangeCode: async (_code, redirectUri) => {
       exchanges.push(redirectUri)
-      return { access_token: 'token', expires_in: 3600 }
+      return { access_token: 'token', expires_in: 7 * 86400 }
     },
     fetchUser: async () => ({ id: '555555555555555555', username: 'alice', avatar: null }),
     fetchUserGuilds: async () => userGuilds,

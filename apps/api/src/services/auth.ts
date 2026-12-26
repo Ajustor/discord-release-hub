@@ -91,11 +91,12 @@ export const createAuth = (deps: { repo: Repo; oauth: DiscordOAuth | null; sessi
   return {
     oauth: deps.oauth,
 
-    async login(code: string, redirectUri: string): Promise<Session> {
+    /** maxTtlHours : plafond supplémentaire (sessions ouvertes en HTTP sur le réseau local). */
+    async login(code: string, redirectUri: string, maxTtlHours = Infinity): Promise<Session> {
       if (!deps.oauth) throw new Error('OAuth2 Discord non configuré')
       const token = await deps.oauth.exchangeCode(code, redirectUri)
       const user = await deps.oauth.fetchUser(token.access_token)
-      const ttlSeconds = Math.min(token.expires_in, deps.sessionTtlHours * 3600)
+      const ttlSeconds = Math.min(token.expires_in, Math.min(deps.sessionTtlHours, maxTtlHours) * 3600)
       const session: Session = {
         id: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'),
         user_id: user.id,
