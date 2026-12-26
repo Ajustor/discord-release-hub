@@ -168,11 +168,13 @@ else
   set_env WEB_LAN_PORT 8081
   set_env EXTRA_URLS ''
 fi
+WEBHOOK_PORT=$(grep -E '^WEBHOOK_PORT=' "$ENV_FILE" | cut -d= -f2- || true)
 # Lien public d'ingestion (Funnel) : uniquement /api/webhooks, l'UI reste sur le tailnet.
 if $PUBLIC_WEBHOOK; then
   if [ -z "$PI_DNS" ]; then
     warn "MagicDNS indisponible : --public-webhook ignoré"
-  elif timeout 30 sudo tailscale funnel --bg --https=10000 --set-path=/api/webhooks "http://127.0.0.1:$WEB_PORT/api/webhooks"; then
+  # Cible : le point d'entrée nginx dédié (port 8090), qui ne sert que /api/webhooks/.
+  elif timeout 30 sudo tailscale funnel --bg --https=10000 --set-path=/api/webhooks "http://127.0.0.1:${WEBHOOK_PORT:-8090}/api/webhooks"; then
     set_env WEBHOOK_PUBLIC_URL "https://$PI_DNS:10000"
     ok "lien public d'ingestion : https://$PI_DNS:10000/api/webhooks/ingest (seul chemin exposé)"
   else

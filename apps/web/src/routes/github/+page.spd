@@ -129,7 +129,13 @@
 
     {#if !etat.configured}
       <p>{t.github.nonConfigure}</p>
-      <button type="button" class="principal" disabled={enCours !== ''} on:click={creerApp}>{t.github.creer}</button>
+      {#if location.origin === etat.public_url}
+        <button type="button" class="principal" disabled={enCours !== ''} on:click={creerApp}>{t.github.creer}</button>
+      {:else}
+        <!-- GitHub revient sur PUBLIC_URL : la création doit partir de cette adresse (session et cookie y vivent). -->
+        <p class="alerte">{t.github.autreAdresse}</p>
+        <a class="principal" href={`${etat.public_url}/github`} data-externe>{t.github.ouvrirPublique}</a>
+      {/if}
     {:else}
       <p class="actions">
         <a class="principal" href={etat.app?.install_url ?? ''} target="_blank" rel="noopener">{t.github.installer}</a>

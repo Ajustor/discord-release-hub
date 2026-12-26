@@ -93,6 +93,8 @@ const messages: Catalogue = {
     supprimer: 'Supprimer la liaison',
     confirmerSupprimer: 'Supprimer la liaison avec l\'app GitHub ? Toutes les clés des dépôts branchés seront révoquées. L\'app reste à supprimer dans vos réglages GitHub.',
     slugInvalide: 'Nom de projet : minuscules, chiffres, « . », « _ » ou « - », 64 caractères au plus.',
+    autreAdresse: 'La création de l\'app doit se faire depuis l\'adresse principale du Hub : GitHub y revient une fois l\'app créée.',
+    ouvrirPublique: 'Ouvrir l\'adresse principale',
   },
 }
 

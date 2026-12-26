@@ -268,5 +268,11 @@ export const t: Catalogue = {
     get slugInvalide() {
       return active().github.slugInvalide
     },
+    get autreAdresse() {
+      return active().github.autreAdresse
+    },
+    get ouvrirPublique() {
+      return active().github.ouvrirPublique
+    },
   },
 }

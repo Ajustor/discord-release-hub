@@ -95,5 +95,7 @@ export interface Catalogue {
     readonly supprimer: string
     readonly confirmerSupprimer: string
     readonly slugInvalide: string
+    readonly autreAdresse: string
+    readonly ouvrirPublique: string
   }
 }

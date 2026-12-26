@@ -11,6 +11,7 @@ export interface EtatGitHub {
   configured: boolean
   app?: { slug: string; install_url: string; settings_url: string }
   webhook_url: string | null
+  public_url: string
 }
 
 export interface DepotGitHub {
