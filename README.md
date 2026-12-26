@@ -87,7 +87,37 @@ mkdir -p ~/release-hub && cd ~/release-hub
 mkdir -p data/sqlite data/artifacts   # appartenant à l'uid 1000
 ```
 
-Secrets GitHub (environnement `production`) : `PI_HOST`, `PI_USER`, `PI_SSH_KEY`, `DEPLOY_PATH` (ex. `/home/pi/release-hub`), `PI_PORT` optionnel.
+### Tailscale
+
+Le runner GitHub rejoint le tailnet le temps du job (nœud éphémère `tag:ci`) et se connecte au Pi en SSH : aucun port n'est ouvert sur Internet.
+
+1. **ACL** (admin console → *Access controls*) :
+   ```jsonc
+   "tagOwners": { "tag:ci": ["autogroup:admin"] },
+   "acls": [
+     // … règles existantes …
+     { "action": "accept", "src": ["tag:ci"], "dst": ["<nom-du-pi>:22"] }
+   ]
+   ```
+   (avec `grants` à la place d'`acls` : `{ "src": ["tag:ci"], "dst": ["<nom-du-pi>"], "ip": ["tcp:22"] }`).
+2. **Client OAuth** (*Settings → OAuth clients*) : scope **Auth Keys → Write**, tag `tag:ci`.
+3. **Clé de déploiement** : `ssh-keygen -t ed25519 -f deploy_key -N ""`, puis ajouter `deploy_key.pub` à `~/.ssh/authorized_keys` de l'utilisateur du Pi (membre du groupe `docker`).
+
+Secrets GitHub, environnement `production` :
+
+| Secret | Valeur |
+| --- | --- |
+| `TS_OAUTH_CLIENT_ID` / `TS_OAUTH_SECRET` | client OAuth Tailscale |
+| `PI_HOST` | IP Tailscale du Pi (`tailscale ip -4`, ex. `100.x.y.z`) ou son nom MagicDNS |
+| `PI_USER` | utilisateur du Pi |
+| `PI_SSH_KEY` | contenu de `deploy_key` (clé privée) |
+| `DEPLOY_PATH` | ex. `/home/pi/release-hub` (doit contenir le `.env`) |
+
+```bash
+R=Ajustor/discord-release-hub
+gh secret set PI_SSH_KEY --env production --repo $R < deploy_key
+gh secret set PI_HOST    --env production --repo $R   # saisie interactive
+```
 
 À chaque `push` sur `main` : tests API + check/build web → images `linux/arm64` poussées sur GHCR (`:<sha>` et `:latest`) → copie du compose, `docker compose pull && up -d` avec le tag du commit épinglé dans `.env` → **échec du job si `/health` ne répond pas 200 en 2 minutes** (logs affichés).
 

@@ -91,54 +91,78 @@ jobs:
     permissions:
       contents: read
       packages: read
+    env:
+      PI_HOST: ${{ secrets.PI_HOST }}
+      PI_USER: ${{ secrets.PI_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Copier docker-compose.yml sur le Pi
-        uses: appleboy/scp-action@v0.1.7
+      # Le runner rejoint le tailnet le temps du job (nœud éphémère, tag:ci) :
+      # le Pi n'expose aucun port sur Internet.
+      - name: Connexion à Tailscale
+        uses: tailscale/github-action@v3
         with:
-          host: ${{ secrets.PI_HOST }}
-          port: ${{ secrets.PI_PORT || 22 }}
-          username: ${{ secrets.PI_USER }}
-          key: ${{ secrets.PI_SSH_KEY }}
-          source: deploy/docker-compose.yml
-          target: ${{ secrets.DEPLOY_PATH }}
-          strip_components: 1
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Clé SSH
+        env:
+          PI_SSH_KEY: ${{ secrets.PI_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$PI_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          for i in $(seq 1 10); do
+            # Le nœud tailscale vient d'arriver : on attend que le Pi réponde.
+            keys=$(ssh-keyscan -T 5 "$PI_HOST" 2>/dev/null || true)
+            if [ -n "$keys" ]; then echo "$keys" >> ~/.ssh/known_hosts; break; fi
+            sleep 3
+          done
+          test -s ~/.ssh/known_hosts
+          cat >> ~/.ssh/config <<CONFIG
+          Host pi
+            HostName $PI_HOST
+            User $PI_USER
+            IdentityFile ~/.ssh/deploy_key
+            ServerAliveInterval 15
+          CONFIG
+
+      - name: Copier docker-compose.yml sur le Pi
+        run: |
+          ssh pi "mkdir -p '$DEPLOY_PATH'"
+          scp deploy/docker-compose.yml "pi:$DEPLOY_PATH/docker-compose.yml"
 
       - name: Pull, up et vérification /health
-        uses: appleboy/ssh-action@v1.2.0
         env:
           IMAGE_TAG: ${{ github.sha }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-        with:
-          host: ${{ secrets.PI_HOST }}
-          port: ${{ secrets.PI_PORT || 22 }}
-          username: ${{ secrets.PI_USER }}
-          key: ${{ secrets.PI_SSH_KEY }}
-          envs: IMAGE_TAG,GHCR_USER,GHCR_TOKEN,DEPLOY_PATH
-          script_stop: true
-          script: |
-            set -euo pipefail
-            cd "$DEPLOY_PATH"
-            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-            # Le tag du commit est épinglé dans .env : un redémarrage du Pi relance la même version.
-            if grep -q '^IMAGE_TAG=' .env; then sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$IMAGE_TAG/" .env; else echo "IMAGE_TAG=$IMAGE_TAG" >> .env; fi
-            docker compose pull api web
-            docker compose up -d --remove-orphans
-            docker logout ghcr.io
+        run: |
+          ssh pi bash -s -- "$DEPLOY_PATH" "$IMAGE_TAG" "$GHCR_USER" "$GHCR_TOKEN" <<'SCRIPT'
+          set -euo pipefail
+          DEPLOY_PATH=$1 IMAGE_TAG=$2 GHCR_USER=$3 GHCR_TOKEN=$4
+          cd "$DEPLOY_PATH"
+          test -f .env || { echo "❌ $DEPLOY_PATH/.env absent (voir deploy/.env.example)"; exit 1; }
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          # Le tag du commit est épinglé dans .env : un redémarrage du Pi relance la même version.
+          if grep -q '^IMAGE_TAG=' .env; then sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$IMAGE_TAG/" .env; else echo "IMAGE_TAG=$IMAGE_TAG" >> .env; fi
+          docker compose pull api web
+          docker compose up -d --remove-orphans
+          docker logout ghcr.io
 
-            PORT=$(grep -E '^WEB_PORT=' .env | cut -d= -f2 || true)
-            for i in $(seq 1 30); do
-              if curl -fsS "http://127.0.0.1:${PORT:-8080}/health"; then
-                echo; echo "✅ /health OK ($IMAGE_TAG)"
-                docker image prune -f >/dev/null
-                exit 0
-              fi
-              sleep 4
-            done
-            echo "❌ /health ne répond pas 200 après 2 minutes"
-            docker compose ps
-            docker compose logs --tail=80 api web
-            exit 1
+          PORT=$(grep -E '^WEB_PORT=' .env | cut -d= -f2 || true)
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:${PORT:-8080}/health"; then
+              echo; echo "✅ /health OK ($IMAGE_TAG)"
+              docker image prune -f >/dev/null
+              exit 0
+            fi
+            sleep 4
+          done
+          echo "❌ /health ne répond pas 200 après 2 minutes"
+          docker compose ps
+          docker compose logs --tail=80 api web
+          exit 1
+          SCRIPT
