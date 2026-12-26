@@ -18,6 +18,8 @@ export const githubRoutes = (ctx: AppContext) => {
   const secure = ctx.config.publicUrl.startsWith('https://')
   const appName = `Release Hub (${new URL(ctx.config.publicUrl).hostname.split('.')[0]})`.slice(0, 34)
 
+  const STATE_PATH = '/api/github'
+
   const revokeLink = (repo: string) => {
     const link = ctx.repo.getGitHubLink(repo)
     if (!link) return false
@@ -42,12 +44,14 @@ export const githubRoutes = (ctx: AppContext) => {
             }
           : {}),
         webhook_url: ctx.config.webhookPublicUrl || null,
+        // GitHub renvoie vers cette adresse après la création de l'app : l'UI doit y être ouverte.
+        public_url: ctx.config.publicUrl,
         links: ctx.repo.listGitHubLinks(),
       }
     })
     .post('/manifest', ({ cookie }) => {
       const state = crypto.randomUUID()
-      cookie[STATE_COOKIE]!.set({ value: state, httpOnly: true, secure, sameSite: 'lax', path: '/api/github', maxAge: 600 })
+      cookie[STATE_COOKIE]!.set({ value: state, httpOnly: true, secure, sameSite: 'lax', path: STATE_PATH, maxAge: 600 })
       const manifest = {
         name: appName,
         url: ctx.config.publicUrl,
@@ -71,7 +75,8 @@ export const githubRoutes = (ctx: AppContext) => {
       '/manifest/callback',
       async ({ query, cookie, set, redirect }) => {
         const expected = cookie[STATE_COOKIE]?.value
-        cookie[STATE_COOKIE]!.remove()
+        // Effacé sur le même chemin que celui de sa pose (remove() viserait Path=/).
+        cookie[STATE_COOKIE]!.set({ value: '', maxAge: 0, path: STATE_PATH, httpOnly: true, secure, sameSite: 'lax' })
         if (!query.code || !expected || query.state !== expected) {
           set.status = 400
           return { error: 'invalid_state', message: 'Création expirée ou invalide, recommencez depuis la page GitHub.' }
@@ -115,17 +120,15 @@ export const githubRoutes = (ctx: AppContext) => {
           return { error: 'unknown_repo', message: 'Dépôt introuvable : installez l’app GitHub sur ce dépôt.' }
         }
 
-        revokeLink(repo.full_name)
+        const previous = ctx.repo.getGitHubLink(repo.full_name)
         // Clé limitée au projet : fuitée depuis ce dépôt, elle ne permet pas de publier pour un autre.
         const key = createApiKey(ctx.repo, `github:${repo.full_name}`, [`ingest:${body.project_slug}`])
-        try {
-          const gh = await ctx.github.installationClient(app, repo.installation_id)
-          await gh.setSecret(repo.full_name, 'RELEASE_HUB_KEY', key.key)
-          await gh.setVariable(repo.full_name, 'RELEASE_HUB_URL', ctx.config.webhookPublicUrl)
-          await gh.setVariable(repo.full_name, 'RELEASE_HUB_PROJECT', body.project_slug)
-          await gh.ensureBranch(repo.full_name, BRANCH, repo.default_branch)
-          await gh.putFile(repo.full_name, BRANCH, WORKFLOW_PATH, renderWorkflow(), 'ci: annonces Discord via Release Hub')
-          const prUrl = await gh.ensurePullRequest(repo.full_name, BRANCH, repo.default_branch, PR_TITLE, prBody(body.project_slug))
+        // Tant que le secret n'est pas posé, l'ancien branchement reste intact (on ne révoque que la
+        // nouvelle clé en cas d'échec). Une fois posé, la nouvelle clé est celle du dépôt : on la garde.
+        let secretSet = false
+        let prUrl: string | null = previous?.pr_url ?? null
+        const commit = () => {
+          if (previous) ctx.repo.revokeApiKey(previous.api_key_id)
           ctx.repo.upsertGitHubLink({
             repo_full_name: repo.full_name,
             installation_id: repo.installation_id,
@@ -133,12 +136,33 @@ export const githubRoutes = (ctx: AppContext) => {
             api_key_id: key.id,
             pr_url: prUrl,
           })
+        }
+        try {
+          const gh = await ctx.github.installationClient(app, repo.installation_id)
+          const workflow = renderWorkflow()
+          // Workflow déjà fusionné à l'identique : pas de branche ni de PR vide.
+          if ((await gh.getFile(repo.full_name, WORKFLOW_PATH, repo.default_branch)) === workflow) {
+            prUrl = null
+          } else {
+            await gh.ensureBranch(repo.full_name, BRANCH, repo.default_branch)
+            await gh.putFile(repo.full_name, BRANCH, WORKFLOW_PATH, workflow, 'ci: annonces Discord via Release Hub')
+            prUrl = await gh.ensurePullRequest(repo.full_name, BRANCH, repo.default_branch, PR_TITLE, prBody(body.project_slug))
+          }
+          await gh.setVariable(repo.full_name, 'RELEASE_HUB_URL', ctx.config.webhookPublicUrl)
+          await gh.setSecret(repo.full_name, 'RELEASE_HUB_KEY', key.key)
+          secretSet = true
+          await gh.setVariable(repo.full_name, 'RELEASE_HUB_PROJECT', body.project_slug)
+          commit()
           return { pr_url: prUrl, project_slug: body.project_slug }
         } catch (error) {
-          ctx.repo.revokeApiKey(key.id)
+          if (secretSet) commit()
+          else ctx.repo.revokeApiKey(key.id)
           if (!(error instanceof GitHubError)) throw error
           set.status = 502
-          return { error: 'github', message: error.message }
+          return {
+            error: 'github',
+            message: secretSet ? `${error.message} — branchement partiel, relancez « Rebrancher ».` : error.message,
+          }
         }
       },
       {

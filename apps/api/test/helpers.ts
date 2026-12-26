@@ -83,6 +83,8 @@ export const createTestContext = (overrides: Partial<Config> = {}, directoryOver
     secrets: {} as Record<string, string>,
     files: {} as Record<string, string>,
     fail: null as string | null,
+    /** Contenu du workflow déjà présent sur la branche par défaut (dépôt déjà branché et PR fusionnée). */
+    defaultBranchWorkflow: null as string | null,
   }
   const githubApi: GitHubApi = {
     convertManifest: async (code) => {
@@ -93,11 +95,12 @@ export const createTestContext = (overrides: Partial<Config> = {}, directoryOver
     installationClient: async (_app, installationId) => {
       const step = (name: string, detail: string) => {
         github.calls.push(`${name} ${detail}`.trim())
-        if (github.fail === name) throw new GitHubError(403, `GitHub ${name} → 403 : interdit`)
+        if (github.fail && `${name} ${detail}`.startsWith(github.fail)) throw new GitHubError(403, `GitHub ${name} → 403 : interdit`)
       }
       github.calls.push(`installation ${installationId}`)
       return {
         getRepo: async () => ({ default_branch: 'main' }),
+        getFile: async () => github.defaultBranchWorkflow,
         setSecret: async (_full, name, value) => {
           step('setSecret', name)
           github.secrets[name] = value

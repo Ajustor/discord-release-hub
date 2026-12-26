@@ -23,6 +23,8 @@ export interface GitHubRepository {
 /** Opérations sur un dépôt, avec le jeton d'une installation. */
 export interface RepoClient {
   getRepo(full: string): Promise<{ default_branch: string }>
+  /** Contenu texte d'un fichier sur une branche, ou null s'il n'existe pas. */
+  getFile(full: string, path: string, ref: string): Promise<string | null>
   setSecret(full: string, name: string, value: string): Promise<void>
   setVariable(full: string, name: string, value: string): Promise<void>
   ensureBranch(full: string, branch: string, from: string): Promise<void>
@@ -89,6 +91,16 @@ export const createGitHubApi = (fetchImpl: typeof fetch = fetch): GitHubApi => {
 
   const repoClient = (token: string): RepoClient => ({
     getRepo: (full) => call(token, 'GET', `/repos/${full}`),
+
+    async getFile(full, path, ref) {
+      try {
+        const file = await call<{ content?: string }>(token, 'GET', `/repos/${full}/contents/${path}?ref=${encodeURIComponent(ref)}`)
+        return file.content === undefined ? null : Buffer.from(file.content, 'base64').toString('utf8')
+      } catch (e) {
+        if (notFound(e)) return null
+        throw e
+      }
+    },
 
     async setSecret(full, name, value) {
       const key = await call<{ key: string; key_id: string }>(token, 'GET', `/repos/${full}/actions/secrets/public-key`)
