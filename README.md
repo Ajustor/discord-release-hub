@@ -96,6 +96,8 @@ curl -fsSL https://raw.githubusercontent.com/Ajustor/discord-release-hub/main/de
 bash bootstrap-pi.sh            # --no-push, --dir, --ref, --yes : voir --help
 ```
 
+L'UI n'est **pas exposée sur Internet** : le script lance `tailscale serve` (HTTPS, certificat Tailscale, tailnet uniquement) et remplit `PUBLIC_URL=https://<pi>.<tailnet>.ts.net` automatiquement (`--public-url` pour forcer une autre valeur, `--no-serve` pour ne pas toucher à Tailscale). Prérequis : MagicDNS et *HTTPS Certificates* activés (console → DNS).
+
 Seules les règles d'accès Tailscale et le client OAuth se créent à la main (console), comme décrit ci-dessous.
 
 ### Tailscale

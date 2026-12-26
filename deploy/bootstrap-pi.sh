@@ -13,6 +13,8 @@
 #   --ref BRANCHE       branche d'où lire compose et .env.example (défaut : main)
 #   --no-push           ne pas appeler `gh`, même s'il est disponible
 #   --yes               aucune question : garde le .env existant / les valeurs par défaut
+#   --public-url URL    force PUBLIC_URL (défaut : https://<pi>.<tailnet>.ts.net via `tailscale serve`)
+#   --no-serve          ne pas configurer `tailscale serve`
 #
 # Idempotent : relancer le script ne régénère ni la clé ni le .env existants.
 set -euo pipefail
@@ -22,6 +24,8 @@ DEPLOY_DIR="$HOME/release-hub"
 PUSH=auto
 REF=main
 ASSUME_YES=false
+PUBLIC_URL_OVERRIDE=''
+SERVE=true
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) REPO=$2; shift 2 ;;
@@ -29,7 +33,9 @@ while [ $# -gt 0 ]; do
     --ref) REF=$2; shift 2 ;;
     --no-push) PUSH=no; shift ;;
     --yes) ASSUME_YES=true; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --public-url) PUBLIC_URL_OVERRIDE=${2%/}; shift 2 ;;
+    --no-serve) SERVE=false; shift ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "Option inconnue : $1" >&2; exit 2 ;;
   esac
 done
@@ -62,7 +68,9 @@ command -v curl >/dev/null || die "curl absent"
 command -v tailscale >/dev/null || die "Tailscale absent : curl -fsSL https://tailscale.com/install.sh | sh"
 PI_HOST=$(tailscale ip -4 2>/dev/null | head -1 || true)
 [ -n "$PI_HOST" ] || die "Tailscale non connecté : sudo tailscale up"
-ok "Tailscale : $PI_HOST ($(tailscale status --self --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | cut -d'"' -f4 || echo '?'))"
+# Nom MagicDNS du Pi (premier DNSName du JSON = celui de « Self »), sans le point final.
+PI_DNS=$(tailscale status --json 2>/dev/null | grep -o '"DNSName": *"[^"]*"' | head -1 | cut -d'"' -f4 | sed 's/\.$//' || true)
+ok "Tailscale : $PI_HOST (${PI_DNS:-nom MagicDNS indisponible})"
 systemctl is-active --quiet ssh 2>/dev/null || systemctl is-active --quiet sshd 2>/dev/null || warn "le service SSH ne semble pas actif"
 
 # ── 2. Dossier de déploiement ────────────────────────────────────────────────
@@ -93,14 +101,41 @@ else
   chmod 600 "$ENV_FILE"
   set_env IMAGE_PREFIX "$IMAGE_PREFIX"
   echo "  Application Discord : https://discord.com/developers/applications"
-  ask v "URL publique HTTPS de l'UI" "https://hub.example.com"; set_env PUBLIC_URL "${v%/}"
   ask v "DISCORD_CLIENT_ID" ""; set_env DISCORD_CLIENT_ID "$v"
   ask v "DISCORD_CLIENT_SECRET (masqué)" "" secret; set_env DISCORD_CLIENT_SECRET "$v"
   ask v "DISCORD_TOKEN du bot (masqué)" "" secret; set_env DISCORD_TOKEN "$v"
   ask v "Serveur de test pour les commandes slash (optionnel)" ""; set_env DISCORD_DEV_GUILD_ID "$v"
   ask v "TUNNEL_TOKEN Cloudflare (optionnel, masqué)" "" secret; set_env TUNNEL_TOKEN "$v"
-  ok ".env créé (chmod 600) — redirect OAuth2 à déclarer : $(grep '^PUBLIC_URL=' "$ENV_FILE" | cut -d= -f2-)/api/auth/callback"
+  ok ".env créé (chmod 600)"
 fi
+
+# ── 3 bis. Accès à l'UI : tailnet uniquement, en HTTPS ───────────────────────
+bold "3 bis. Accès à l'UI (tailnet uniquement)"
+WEB_PORT=$(grep -E '^WEB_PORT=' "$ENV_FILE" | cut -d= -f2- || true); WEB_PORT=${WEB_PORT:-8080}
+if [ -n "$PUBLIC_URL_OVERRIDE" ]; then
+  PUBLIC_URL=$PUBLIC_URL_OVERRIDE
+elif [ -n "$PI_DNS" ]; then
+  PUBLIC_URL="https://$PI_DNS"
+  if $SERVE; then
+    # `tailscale serve` (et non funnel) : HTTPS avec certificat Tailscale, visible du tailnet seulement.
+    if tailscale serve status 2>/dev/null | grep -q "127.0.0.1:$WEB_PORT"; then
+      ok "tailscale serve déjà en place"
+    elif timeout 30 sudo tailscale serve --bg --https=443 "http://127.0.0.1:$WEB_PORT"; then
+      ok "tailscale serve : $PUBLIC_URL → 127.0.0.1:$WEB_PORT"
+    else
+      warn "tailscale serve a échoué : activer MagicDNS et « HTTPS Certificates » (console → DNS), puis relancer"
+    fi
+  fi
+else
+  PUBLIC_URL="http://$PI_HOST:$WEB_PORT"
+  warn "MagicDNS indisponible : repli sur $PUBLIC_URL (sans HTTPS)"
+fi
+set_env PUBLIC_URL "$PUBLIC_URL"
+# Accessible depuis le tailnet : le port local doit écouter au-delà de 127.0.0.1 seulement
+# si on n'utilise pas `tailscale serve`.
+case "$PUBLIC_URL" in http://*) set_env WEB_BIND "$PI_HOST" ;; esac
+ok "PUBLIC_URL=$PUBLIC_URL"
+ok "redirect OAuth2 à déclarer dans le portail Discord : $PUBLIC_URL/api/auth/callback"
 
 # ── 4. Clé SSH de déploiement ────────────────────────────────────────────────
 bold "4. Clé SSH de déploiement"
