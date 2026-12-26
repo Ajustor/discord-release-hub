@@ -1,0 +1,21 @@
+{
+  "name": "api",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "apikey": "bun src/cli/apikey.ts"
+  },
+  "dependencies": {
+    "discord.js": "^14.29.0",
+    "elysia": "^1.4.34",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,154 @@
+<script lang="ts">
+  import type { Snippet } from '@ajustor/speedster'
+  import { useRouter } from '@ajustor/speedster/router'
+  import Logo from '../components/Logo.spd'
+  import { urlConnexion } from '../lib/api.ts'
+  import { deconnecter, utilisateur } from '../lib/session.ts'
+
+  export let children: Snippet
+
+  const router = useRouter()
+
+  const ici = (chemin: string): string | null =>
+    router.location().path === chemin || router.location().path.startsWith(`${chemin}/`) ? 'page' : null
+
+  const sortir = async () => {
+    await deconnecter()
+    router.navigate('/')
+  }
+</script>
+
+<header>
+  <a class="marque" href="/">
+    <Logo taille="1.75rem" />
+    <span>{t.app.nom}</span>
+  </a>
+
+  <nav aria-label="Navigation principale">
+    <a href="/" aria-current={router.location().path === '/' || ici('/serveurs') ? 'page' : null}>{t.app.serveurs}</a>
+    <a href="/galerie" aria-current={ici('/galerie')}>{t.app.galerie}</a>
+  </nav>
+
+  <span class="chargement" role="status" aria-live="polite" hidden={router.navigating() === null}>
+    {t.app.chargement}
+  </span>
+
+  <div class="compte">
+    {#if utilisateur()}
+      {#if utilisateur()?.avatar}
+        <img src={utilisateur()?.avatar ?? ''} alt="" width="28" height="28" />
+      {/if}
+      <span>{utilisateur()?.username}</span>
+      <button type="button" on:click={sortir}>{t.app.deconnexion}</button>
+    {:else if utilisateur() === null}
+      <a class="bouton" href={urlConnexion(router.location().path + router.location().search)} data-externe>
+        {t.app.connexion}
+      </a>
+    {/if}
+  </div>
+</header>
+
+<main>
+  {@render children()}
+</main>
+
+<footer>
+  <p>{t.app.pied}</p>
+</footer>
+
+<style>
+  header {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid var(--bordure);
+    background: var(--fond-doux);
+  }
+
+  .marque {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 650;
+    text-decoration: none;
+  }
+
+  nav {
+    display: flex;
+    gap: 1rem;
+  }
+
+  nav a {
+    padding: 0.25rem 0.125rem;
+    color: var(--texte-doux);
+    text-decoration: none;
+    border-bottom: 2px solid transparent;
+  }
+
+  nav a:hover {
+    color: var(--texte);
+  }
+
+  nav a[aria-current="page"] {
+    color: var(--texte);
+    border-bottom-color: var(--marque);
+  }
+
+  .chargement {
+    color: var(--texte-doux);
+    font-size: 0.875rem;
+  }
+
+  .compte {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    margin-left: auto;
+  }
+
+  .compte img {
+    border-radius: 50%;
+  }
+
+  .compte button,
+  .bouton {
+    font: inherit;
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
+    color: var(--texte);
+    background: var(--fond);
+    border: 1px solid var(--bordure);
+    border-radius: var(--rayon);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .compte button:hover,
+  .bouton:hover {
+    border-color: var(--marque);
+  }
+
+  main {
+    flex: 1;
+    width: 100%;
+    max-width: var(--largeur);
+    margin-inline: auto;
+    padding: 2rem 1.25rem 3rem;
+  }
+
+  footer {
+    padding: 1.25rem;
+    border-top: 1px solid var(--bordure);
+    color: var(--texte-doux);
+    font-size: 0.875rem;
+    text-align: center;
+  }
+
+  @media (max-width: 40rem) {
+    header {
+      flex-wrap: wrap;
+      gap: 0.75rem 1rem;
+    }
+  }
+</style>

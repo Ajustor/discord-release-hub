@@ -1,0 +1,153 @@
+name: Build & Deploy (Raspberry Pi 5)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  # ghcr exige des minuscules.
+  IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.4
+
+      - name: API — install
+        working-directory: apps/api
+        run: bun install --frozen-lockfile
+      - name: API — typecheck
+        working-directory: apps/api
+        run: bunx tsc --noEmit
+      - name: API — tests unitaires & intégration
+        working-directory: apps/api
+        run: bun test
+
+      - name: Web — install
+        working-directory: apps/web
+        run: bun install --frozen-lockfile
+      - name: Web — check (types + accessibilité)
+        working-directory: apps/web
+        run: bun run check
+      - name: Web — build
+        working-directory: apps/web
+        run: bun run build
+
+  build:
+    name: Image ${{ matrix.app }} (linux/arm64)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Image name (lowercase)
+        run: echo "IMAGE=${IMAGE_PREFIX,,}-${{ matrix.app }}" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: apps/${{ matrix.app }}
+          target: runtime
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+  deploy:
+    name: Déploiement sur le Pi
+    needs: build
+    # Défense en profondeur : l'environnement production est aussi limité à main.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PI_HOST: ${{ secrets.PI_HOST }}
+      PI_USER: ${{ secrets.PI_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Le runner rejoint le tailnet le temps du job (nœud éphémère, tag:ci) :
+      # le Pi n'expose aucun port sur Internet.
+      - name: Connexion à Tailscale
+        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade # v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Clé SSH et clé d'hôte épinglée
+        env:
+          PI_SSH_KEY: ${{ secrets.PI_SSH_KEY }}
+          # Ligne(s) known_hosts du Pi, relevée(s) une fois par un canal sûr :
+          #   ssh-keyscan -t ed25519 <ip-tailscale-du-pi>   (depuis une machine du tailnet)
+          PI_HOST_KEY: ${{ secrets.PI_HOST_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$PI_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$PI_HOST_KEY" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+          cat >> ~/.ssh/config <<CONFIG
+          Host pi
+            HostName $PI_HOST
+            User $PI_USER
+            IdentityFile ~/.ssh/deploy_key
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+            ServerAliveInterval 15
+            ConnectTimeout 10
+          CONFIG
+          # Le nœud Tailscale vient d'arriver : on attend que le Pi réponde
+          # (la clé d'hôte reste vérifiée par StrictHostKeyChecking).
+          for i in $(seq 1 10); do
+            ssh pi true && exit 0
+            sleep 3
+          done
+          echo "❌ Pi injoignable via Tailscale"; exit 1
+
+      - name: Copier docker-compose.yml sur le Pi
+        run: |
+          ssh pi "mkdir -p '$DEPLOY_PATH'"
+          scp deploy/docker-compose.yml "pi:$DEPLOY_PATH/docker-compose.yml"
+
+      - name: Pull, up et vérification /health
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Le jeton voyage sur stdin (préfixé au script), jamais en argument.
+          { printf 'GHCR_TOKEN=%q\n' "$GHCR_TOKEN"; cat deploy/remote-deploy.sh; } \
+            | ssh pi bash -s -- "$DEPLOY_PATH" "$IMAGE_TAG" "$GHCR_USER"

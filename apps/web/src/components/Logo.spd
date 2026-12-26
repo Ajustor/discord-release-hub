@@ -1,0 +1,24 @@
+<script lang="ts">
+  /** Côté du logo. Un tracé vectoriel : une seule valeur suffit. */
+  export let taille: string = '2rem'
+</script>
+
+<svg
+  class="eclair"
+  width={taille}
+  height={taille}
+  viewBox="0 0 24 24"
+  aria-hidden="true"
+  focusable="false"
+>
+  <path d="M7 2v11h3v9l7-12h-4l4-8z" />
+</svg>
+
+<style>
+  .eclair {
+    /* La couleur vient du thème, pas du tracé : la feuille globale la change
+       pour toute l’application. */
+    fill: var(--marque);
+    flex: none;
+  }
+</style>

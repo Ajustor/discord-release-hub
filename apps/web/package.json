@@ -1,0 +1,23 @@
+{
+  "name": "web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run dev.ts",
+    "build": "bun run build.ts",
+    "preview": "bun run preview.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "speedster check src",
+    "i18n": "speedster i18n src/lang --out src/lang --default fr",
+    "routes": "speedster routes",
+    "report": "bun run build.ts --report"
+  },
+  "dependencies": {
+    "@ajustor/speedster": "latest"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.7.2"
+  }
+}
