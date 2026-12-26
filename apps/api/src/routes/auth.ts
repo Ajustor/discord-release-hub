@@ -4,12 +4,29 @@ import { SESSION_COOKIE, STATE_COOKIE } from '../services/auth.ts'
 import { sessionPlugin } from './session.ts'
 
 export const authRoutes = (ctx: AppContext) => {
-  const secure = ctx.config.publicUrl.startsWith('https://')
-  const cookieBase = { httpOnly: true, secure, sameSite: 'lax' as const, path: '/' }
+  // L'UI peut être servie à plusieurs adresses (tailnet en HTTPS, réseau local en HTTP) :
+  // la connexion se fait sur celle de la requête si elle est déclarée, sinon sur PUBLIC_URL.
+  const origins = new Map<string, string>()
+  for (const url of [ctx.config.publicUrl, ...ctx.config.extraUrls]) {
+    try {
+      const u = new URL(url)
+      origins.set(u.host, u.origin)
+    } catch {
+      console.warn(`[auth] adresse ignorée (invalide) : ${url}`)
+    }
+  }
+  const originOf = (request: Request) => origins.get(new URL(request.url).host) ?? ctx.config.publicUrl
+  const cookieBase = (origin: string) => ({
+    httpOnly: true,
+    secure: origin.startsWith('https://'),
+    sameSite: 'lax' as const,
+    path: '/',
+  })
+  const callbackOf = (origin: string) => `${origin}/api/auth/callback`
 
   return new Elysia({ prefix: '/api/auth' })
     .use(sessionPlugin(ctx))
-    .get('/login', ({ cookie, redirect, set, query }) => {
+    .get('/login', ({ cookie, redirect, set, query, request }) => {
       if (!ctx.auth.oauth) {
         set.status = 503
         return { error: 'oauth_disabled', message: 'DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET non configurés.' }
@@ -17,19 +34,21 @@ export const authRoutes = (ctx: AppContext) => {
       const state = crypto.randomUUID()
       // On mémorise aussi la page de retour (chemin interne uniquement).
       const next = query.next?.startsWith('/') && !query.next.startsWith('//') ? query.next : '/'
-      cookie[STATE_COOKIE]!.set({ ...cookieBase, value: `${state}|${next}`, maxAge: 600 })
-      return redirect(ctx.auth.oauth.authorizeUrl(state))
+      const origin = originOf(request)
+      cookie[STATE_COOKIE]!.set({ ...cookieBase(origin), value: `${state}|${next}`, maxAge: 600 })
+      return redirect(ctx.auth.oauth.authorizeUrl(state, callbackOf(origin)))
     }, { query: t.Object({ next: t.Optional(t.String({ maxLength: 512 })) }) })
     .get(
       '/callback',
-      async ({ query, cookie, redirect, set }) => {
+      async ({ query, cookie, redirect, set, request }) => {
+        const origin = originOf(request)
         // Retour d'une invitation du bot : Discord renvoie vers la première URL de
         // redirection avec guild_id mais sans state. Le code n'est pas échangé (pas de
         // protection CSRF possible) : on renvoie simplement vers la page du serveur.
         if (query.error || (!query.state && query.guild_id)) {
           cookie[STATE_COOKIE]!.remove()
           const guild = query.guild_id && /^\d{17,20}$/.test(query.guild_id) ? `/serveurs/${query.guild_id}` : '/'
-          return redirect(`${ctx.config.publicUrl}${guild}`)
+          return redirect(`${origin}${guild}`)
         }
         const [expected, next = '/'] = String(cookie[STATE_COOKIE]?.value ?? '').split('|')
         cookie[STATE_COOKIE]!.remove()
@@ -37,13 +56,13 @@ export const authRoutes = (ctx: AppContext) => {
           set.status = 400
           return { error: 'invalid_state', message: 'Connexion expirée ou invalide, recommencez.' }
         }
-        const session = await ctx.auth.login(query.code)
+        const session = await ctx.auth.login(query.code, callbackOf(origin))
         cookie[SESSION_COOKIE]!.set({
-          ...cookieBase,
+          ...cookieBase(origin),
           value: session.id,
           expires: new Date(session.expires_at.replace(' ', 'T') + 'Z'),
         })
-        return redirect(`${ctx.config.publicUrl}${next}`)
+        return redirect(`${origin}${next}`)
       },
       {
         query: t.Object({

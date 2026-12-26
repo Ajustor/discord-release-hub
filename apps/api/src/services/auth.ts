@@ -23,8 +23,8 @@ export interface DiscordUser {
 
 /** Accès à l'API OAuth2 de Discord — remplaçable en test. */
 export interface DiscordOAuth {
-  authorizeUrl(state: string): string
-  exchangeCode(code: string): Promise<{ access_token: string; expires_in: number }>
+  authorizeUrl(state: string, redirectUri: string): string
+  exchangeCode(code: string, redirectUri: string): Promise<{ access_token: string; expires_in: number }>
   fetchUser(accessToken: string): Promise<DiscordUser>
   fetchUserGuilds(accessToken: string): Promise<DiscordUserGuild[]>
 }
@@ -32,7 +32,6 @@ export interface DiscordOAuth {
 export const createDiscordOAuth = (opts: {
   clientId: string
   clientSecret: string
-  redirectUri: string
 }): DiscordOAuth => {
   const get = async <T>(path: string, accessToken: string): Promise<T> => {
     const res = await fetch(`${DISCORD_API}${path}`, { headers: { authorization: `Bearer ${accessToken}` } })
@@ -41,10 +40,10 @@ export const createDiscordOAuth = (opts: {
   }
 
   return {
-    authorizeUrl(state) {
+    authorizeUrl(state, redirectUri) {
       const params = new URLSearchParams({
         client_id: opts.clientId,
-        redirect_uri: opts.redirectUri,
+        redirect_uri: redirectUri,
         response_type: 'code',
         scope: 'identify guilds',
         state,
@@ -53,7 +52,7 @@ export const createDiscordOAuth = (opts: {
       return `https://discord.com/oauth2/authorize?${params}`
     },
 
-    async exchangeCode(code) {
+    async exchangeCode(code, redirectUri) {
       const res = await fetch(`${DISCORD_API}/oauth2/token`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -62,7 +61,7 @@ export const createDiscordOAuth = (opts: {
           client_secret: opts.clientSecret,
           grant_type: 'authorization_code',
           code,
-          redirect_uri: opts.redirectUri,
+          redirect_uri: redirectUri,
         }),
       })
       if (!res.ok) throw new Error(`Échange du code OAuth2 refusé (HTTP ${res.status})`)
@@ -92,9 +91,9 @@ export const createAuth = (deps: { repo: Repo; oauth: DiscordOAuth | null; sessi
   return {
     oauth: deps.oauth,
 
-    async login(code: string): Promise<Session> {
+    async login(code: string, redirectUri: string): Promise<Session> {
       if (!deps.oauth) throw new Error('OAuth2 Discord non configuré')
-      const token = await deps.oauth.exchangeCode(code)
+      const token = await deps.oauth.exchangeCode(code, redirectUri)
       const user = await deps.oauth.fetchUser(token.access_token)
       const ttlSeconds = Math.min(token.expires_in, deps.sessionTtlHours * 3600)
       const session: Session = {

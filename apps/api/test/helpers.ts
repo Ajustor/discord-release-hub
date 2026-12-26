@@ -24,6 +24,7 @@ export const createTestContext = (overrides: Partial<Config> = {}) => {
   const config: Config = {
     port: 0,
     publicUrl: 'https://hub.example.test',
+    extraUrls: ['http://192.168.1.50:8080'],
     dataDir: dir,
     sqlitePath: ':memory:',
     artifactsDir: join(dir, 'artifacts'),
@@ -39,14 +40,19 @@ export const createTestContext = (overrides: Partial<Config> = {}) => {
   const storage = createStorage(config.artifactsDir)
   const cache = createSubscriptionCache(repo)
   const sent: OutgoingMessage[] = []
+  const exchanges: string[] = []
 
   const userGuilds: DiscordUserGuild[] = [
     { id: GUILD, name: 'Serveur test', icon: null, owner: false, permissions: String(0x20) },
     { id: OTHER_GUILD, name: 'Sans droits', icon: null, owner: false, permissions: '0' },
   ]
   const oauth: DiscordOAuth = {
-    authorizeUrl: (state) => `https://discord.test/authorize?state=${state}`,
-    exchangeCode: async () => ({ access_token: 'token', expires_in: 3600 }),
+    authorizeUrl: (state, redirectUri) =>
+      `https://discord.test/authorize?state=${state}&redirect_uri=${encodeURIComponent(redirectUri)}`,
+    exchangeCode: async (_code, redirectUri) => {
+      exchanges.push(redirectUri)
+      return { access_token: 'token', expires_in: 3600 }
+    },
     fetchUser: async () => ({ id: '555555555555555555', username: 'alice', avatar: null }),
     fetchUserGuilds: async () => userGuilds,
   }
@@ -74,11 +80,12 @@ export const createTestContext = (overrides: Partial<Config> = {}) => {
     repo,
     storage,
     sent,
+    exchanges,
     apiKey: key,
     config,
     /** Crée une session et renvoie le header Cookie correspondant. */
     async login(): Promise<string> {
-      const session = await auth.login('code')
+      const session = await auth.login('code', `${config.publicUrl}/api/auth/callback`)
       return `drh_session=${session.id}`
     },
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
