@@ -135,7 +135,14 @@ jobs:
             ssh pi true && exit 0
             sleep 3
           done
-          echo "❌ Pi injoignable via Tailscale"; exit 1
+          echo "❌ Pi injoignable via Tailscale — diagnostic :"
+          case "$PI_HOST" in 100.*|*.ts.net) echo "PI_HOST a la forme d'une adresse tailnet" ;; *) echo "⚠️ PI_HOST ne ressemble pas à une IP Tailscale (100.x) ni à un nom .ts.net" ;; esac
+          # Dépôt public : uniquement des verdicts, jamais la sortie brute (noms, IP du tailnet).
+          echo "état Tailscale : $(sudo tailscale status --json 2>/dev/null | jq -r .BackendState)"
+          sudo tailscale whois "$PI_HOST" >/dev/null 2>&1 && echo "cible : nœud connu du tailnet" || echo "cible : nœud INCONNU (PI_HOST faux ?)"
+          timeout 20 sudo tailscale ping -c 3 "$PI_HOST" >/dev/null 2>&1 && echo "ping Tailscale : OK" || echo "ping Tailscale : KO"
+          timeout 20 sudo tailscale ping --tsmp -c 3 "$PI_HOST" >/dev/null 2>&1 && echo "ping TSMP : OK" || echo "ping TSMP : KO (politique d'accès ou shields-up)"
+          exit 1
 
       - name: Copier docker-compose.yml sur le Pi
         run: |
