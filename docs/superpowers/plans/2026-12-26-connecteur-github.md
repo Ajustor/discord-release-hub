@@ -33,7 +33,7 @@
 
 ---
 
-### Tâche 1 : configuration, migration et dépôt de données
+### Task 1: configuration, migration et dépôt de données
 
 **Files :**
 - Modify : `apps/api/src/config.ts`, `apps/api/src/db/index.ts`, `apps/api/src/db/repo.ts`, `apps/api/test/helpers.ts`
@@ -53,7 +53,7 @@
 - [ ] **Étape 4 :** lancer `bun test` et `bunx tsc --noEmit`. Attendu : tout passe.
 - [ ] **Étape 5 :** commit `feat(github): tables et configuration du connecteur`.
 
-### Tâche 2 : limitation de débit sur l'ingestion publique
+### Task 2: limitation de débit sur l'ingestion publique
 
 **Files :**
 - Create : `apps/api/src/services/ratelimit.ts`
@@ -69,7 +69,7 @@
 - [ ] **Étape 4 :** lancer `bun test`. Attendu : tout passe.
 - [ ] **Étape 5 :** commit `feat(webhooks): limiter les échecs d'authentification par IP`.
 
-### Tâche 3 : service GitHub (JWT, jeton d'installation, REST, sealed box)
+### Task 3: service GitHub (JWT, jeton d'installation, REST, sealed box)
 
 **Files :**
 - Create : `apps/api/src/services/github.ts`
@@ -103,7 +103,7 @@
 - [ ] **Étape 4 :** lancer `bun test` et `bunx tsc --noEmit`. Attendu : tout passe.
 - [ ] **Étape 5 :** commit `feat(github): client d'app GitHub et chiffrement des secrets`.
 
-### Tâche 4 : administrateur de l'instance
+### Task 4: administrateur de l'instance
 
 **Files :**
 - Modify : `apps/api/src/discord/types.ts`, `apps/api/src/discord/client.ts`, `apps/api/src/routes/auth.ts` (`/me`), `apps/api/test/helpers.ts`
@@ -123,7 +123,7 @@
 - [ ] **Étape 4 :** lancer `bun test`. Attendu : tout passe.
 - [ ] **Étape 5 :** commit `feat(auth): administrateur de l'instance`.
 
-### Tâche 5 : routes `/api/github` et modèle de workflow
+### Task 5: routes `/api/github` et modèle de workflow
 
 **Files :**
 - Create : `apps/api/src/routes/github.ts`, `apps/api/src/services/workflow-template.ts`
@@ -204,7 +204,7 @@ jobs:
 - [ ] **Étape 4 :** lancer `bun test` et `bunx tsc --noEmit`. Attendu : tout passe.
 - [ ] **Étape 5 :** commit `feat(github): création de l'app, branchement des dépôts par PR`.
 
-### Tâche 6 : page UI `/github`
+### Task 6: page UI `/github`
 
 **Files :**
 - Create : `apps/web/src/routes/github/+page.spd`
@@ -225,7 +225,7 @@ Comportement :
 - [ ] **Étape 3 :** vérification manuelle avec `bun run dev:api` et `bun run dev:web`, sans GitHub réel. La page affiche l'état non configuré pour un admin. Le lien « GitHub » est absent pour un non-admin.
 - [ ] **Étape 4 :** commit `feat(web): page de connexion GitHub`.
 
-### Tâche 7 : Funnel, script de bootstrap, documentation
+### Task 7: Funnel, script de bootstrap, documentation
 
 **Files :**
 - Modify : `deploy/bootstrap-pi.sh`, `deploy/.env.example`, `README.md`
@@ -240,7 +240,7 @@ Comportement :
 - [ ] **Étape 4 :** lancer `bash -n deploy/bootstrap-pi.sh` et `bash deploy/bootstrap-pi.sh --help`. Attendu : la nouvelle option apparaît dans l'aide.
 - [ ] **Étape 5 :** commit `deploy: lien public d'ingestion via Tailscale Funnel`.
 
-### Tâche 8 : vérification de bout en bout
+### Task 8: vérification de bout en bout
 
 - [ ] **Étape 1 :** lancer `bun test` dans `apps/api`, puis `speedster check` et le build dans `apps/web`. Attendu : tout passe.
 - [ ] **Étape 2 :** construire les images Docker localement (`docker build --target runtime`) pour l'API et le web. Attendu : build OK, `libsodium-wrappers` présent dans l'image.
