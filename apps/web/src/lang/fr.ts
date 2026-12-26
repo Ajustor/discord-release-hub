@@ -95,6 +95,9 @@ const messages: Catalogue = {
     slugInvalide: 'Nom de projet : minuscules, chiffres, « . », « _ » ou « - », 64 caractères au plus.',
     autreAdresse: 'La création de l\'app doit se faire depuis l\'adresse principale du Hub : GitHub y revient une fois l\'app créée.',
     ouvrirPublique: 'Ouvrir l\'adresse principale',
+    rechercher: 'Rechercher un dépôt ou un projet',
+    compte: ($v) => `${$v.n} / ${$v.total} dépôt(s)`,
+    aucunResultat: 'Aucun dépôt ne correspond à la recherche.',
   },
 }
 

@@ -274,5 +274,12 @@ export const t: Catalogue = {
     get ouvrirPublique() {
       return active().github.ouvrirPublique
     },
+    get rechercher() {
+      return active().github.rechercher
+    },
+    compte: (...values) => active().github.compte(...values),
+    get aucunResultat() {
+      return active().github.aucunResultat
+    },
   },
 }
