@@ -85,7 +85,8 @@ jobs:
   deploy:
     name: Déploiement sur le Pi
     needs: build
-    if: github.event_name != 'pull_request'
+    # Défense en profondeur : l'environnement production est aussi limité à main.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     permissions:

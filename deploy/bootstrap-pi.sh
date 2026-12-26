@@ -141,7 +141,13 @@ can_push=false
 if [ "$PUSH" = auto ] && command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then can_push=true; fi
 
 if $can_push; then
-  gh api -X PUT "repos/$REPO/environments/$ENV_NAME" --silent
+  # Environnement restreint à `main` AVANT d'y déposer le moindre secret
+  # (un PUT sans politique rouvrirait l'environnement à toutes les branches).
+  echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' \
+    | gh api -X PUT "repos/$REPO/environments/$ENV_NAME" --input - --silent
+  gh api "repos/$REPO/environments/$ENV_NAME/deployment-branch-policies" --jq '.branch_policies[].name' | grep -qx main \
+    || gh api -X POST "repos/$REPO/environments/$ENV_NAME/deployment-branch-policies" -f name=main -f type=branch --silent
+  ok "environnement $ENV_NAME limité à main"
   for name in "${!SECRETS[@]}"; do
     printf '%s' "${SECRETS[$name]}" | gh secret set "$name" --env "$ENV_NAME" --repo "$REPO"
     ok "$name"
@@ -169,7 +175,8 @@ else
   P="$USER@$PI_HOST"; E="--env $ENV_NAME --repo $REPO"
   cat <<CMDS
 
-    gh api -X PUT repos/$REPO/environments/$ENV_NAME --silent
+    echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' | gh api -X PUT repos/$REPO/environments/$ENV_NAME --input - --silent
+    gh api -X POST repos/$REPO/environments/$ENV_NAME/deployment-branch-policies -f name=main -f type=branch --silent   # erreur 422 = déjà en place
     gh secret set PI_HOST     $E --body '$PI_HOST'
     gh secret set PI_USER     $E --body '$USER'
     gh secret set DEPLOY_PATH $E --body '$DEPLOY_DIR'
