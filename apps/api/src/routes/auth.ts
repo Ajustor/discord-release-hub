@@ -23,6 +23,14 @@ export const authRoutes = (ctx: AppContext) => {
     .get(
       '/callback',
       async ({ query, cookie, redirect, set }) => {
+        // Retour d'une invitation du bot : Discord renvoie vers la première URL de
+        // redirection avec guild_id mais sans state. Le code n'est pas échangé (pas de
+        // protection CSRF possible) : on renvoie simplement vers la page du serveur.
+        if (query.error || (!query.state && query.guild_id)) {
+          cookie[STATE_COOKIE]!.remove()
+          const guild = query.guild_id && /^\d{17,20}$/.test(query.guild_id) ? `/serveurs/${query.guild_id}` : '/'
+          return redirect(`${ctx.config.publicUrl}${guild}`)
+        }
         const [expected, next = '/'] = String(cookie[STATE_COOKIE]?.value ?? '').split('|')
         cookie[STATE_COOKIE]!.remove()
         if (!query.code || !expected || query.state !== expected) {
@@ -37,7 +45,16 @@ export const authRoutes = (ctx: AppContext) => {
         })
         return redirect(`${ctx.config.publicUrl}${next}`)
       },
-      { query: t.Object({ code: t.Optional(t.String()), state: t.Optional(t.String()), error: t.Optional(t.String()) }) },
+      {
+        query: t.Object({
+          code: t.Optional(t.String()),
+          state: t.Optional(t.String()),
+          error: t.Optional(t.String()),
+          guild_id: t.Optional(t.String()),
+          iss: t.Optional(t.String()),
+          permissions: t.Optional(t.String()),
+        }),
+      },
     )
     .get('/me', ({ session, set }) => {
       if (!session) {

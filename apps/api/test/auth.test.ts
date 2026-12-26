@@ -14,6 +14,19 @@ const cookiesOf = (res: Response) =>
     .map((c) => c.split(';')[0]!)
     .join('; ')
 
+test("retour d'invitation du bot sans state → page du serveur", async () => {
+  const res = await ctx.app.handle(
+    new Request(`${BASE}/api/auth/callback?code=abc&iss=https%3A%2F%2Fdiscord.com&guild_id=686288801790034048&permissions=149504`),
+  )
+  expect(res.status).toBe(302)
+  expect(res.headers.get('location')).toBe('https://hub.example.test/serveurs/686288801790034048')
+  expect(res.headers.getSetCookie().join()).not.toContain('drh_session=')
+
+  const refus = await ctx.app.handle(new Request(`${BASE}/api/auth/callback?error=access_denied`))
+  expect(refus.status).toBe(302)
+  expect(refus.headers.get('location')).toBe('https://hub.example.test/')
+})
+
 test('login → callback → me → logout', async () => {
   const login = await ctx.app.handle(new Request(`${BASE}/api/auth/login?next=/serveurs`))
   expect(login.status).toBe(302)
