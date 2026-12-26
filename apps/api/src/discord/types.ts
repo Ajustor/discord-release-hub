@@ -5,6 +5,8 @@ export interface GuildDirectory {
   channels(guildId: string): { id: string; name: string; type: 'text' | 'announcement' }[]
   roles(guildId: string): { id: string; name: string; color: number }[]
   inviteUrl(): string | null
+  /** Propriétaire de l'application Discord (ou membres de son équipe) ; vide tant que le bot n'est pas prêt. */
+  ownerIds(): string[]
 }
 
 export const nullDirectory: GuildDirectory = {
@@ -13,4 +15,5 @@ export const nullDirectory: GuildDirectory = {
   channels: () => [],
   roles: () => [],
   inviteUrl: () => null,
+  ownerIds: () => [],
 }

@@ -19,7 +19,7 @@ export const CHANNEL_B = '333333333333333333'
 export const ROLE = '444444444444444444'
 export const BASE = 'http://localhost'
 
-export const createTestContext = (overrides: Partial<Config> = {}) => {
+export const createTestContext = (overrides: Partial<Config> = {}, directoryOverrides: Partial<GuildDirectory> = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'drh-test-'))
   const config: Config = {
     port: 0,
@@ -67,6 +67,8 @@ export const createTestContext = (overrides: Partial<Config> = {}) => {
     ],
     roles: () => [{ id: ROLE, name: 'Testeurs', color: 0 }],
     inviteUrl: () => 'https://discord.test/invite',
+    ownerIds: () => ['555555555555555555'],
+    ...directoryOverrides,
   }
   const auth = createAuth({ repo, oauth, sessionTtlHours: config.sessionTtlHours })
   const dispatcher = createDispatcher({
@@ -74,11 +76,13 @@ export const createTestContext = (overrides: Partial<Config> = {}) => {
     notifier: { send: async (m) => void sent.push(m) },
     publicUrl: config.publicUrl,
   })
-  const app = createApp({ config, repo, storage, cache, dispatcher, auth, directory })
+  const context = { config, repo, storage, cache, dispatcher, auth, directory }
+  const app = createApp(context)
   const { key } = createApiKey(repo, 'ci')
 
   return {
     app,
+    context,
     repo,
     storage,
     sent,

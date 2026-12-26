@@ -7,6 +7,7 @@ import {
   GatewayIntentBits,
   OAuth2Scopes,
   PermissionFlagsBits,
+  Team,
   type GuildBasedChannel,
 } from 'discord.js'
 import type { Repo } from '../db/repo.ts'
@@ -45,8 +46,15 @@ export const createDiscordBot = (deps: {
     )
   }
 
+  let owners: string[] = []
   client.once(Events.ClientReady, async (ready) => {
     console.log(`[discord] connecté en tant que ${ready.user.tag} sur ${ready.guilds.cache.size} serveur(s)`)
+    try {
+      const owner = (await ready.application.fetch()).owner
+      owners = owner instanceof Team ? [...owner.members.keys()] : owner ? [owner.id] : []
+    } catch (error) {
+      console.error('[discord] lecture du propriétaire de l’application échouée :', error)
+    }
     for (const guild of ready.guilds.cache.values()) deps.repo.upsertGuild(guild.id, guild.name)
     try {
       await registerCommands(ready, deps.devGuildId)
@@ -96,6 +104,7 @@ export const createDiscordBot = (deps: {
 
     // ── GuildDirectory ──────────────────────────────────────────────────────
     isReady: () => client.isReady(),
+    ownerIds: () => (client.isReady() ? owners : []),
     hasGuild: (guildId) => client.guilds.cache.has(guildId),
     channels(guildId) {
       const guild = client.guilds.cache.get(guildId)
