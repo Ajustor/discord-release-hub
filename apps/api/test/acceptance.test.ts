@@ -71,6 +71,22 @@ describe('critère 1 — ingestion', () => {
     expect(msg.embeds[0]!.imageAttachment).toBe(msg.files[0]!.name)
   })
 
+  test('release avec images jointes (workflow du connecteur) : captures publiées avec l’annonce', async () => {
+    const cookie = await ctx.login()
+    await putSubscriptions(cookie, [{ channel_id: CHANNEL_A, project_slug: 'mon-mod', event_type: 'release', enabled: true }])
+    const res = await ingest(
+      ingestForm({ project_slug: 'mon-mod', kind: 'release', version: '3.0.0', title: 'v3', changelog: '- tout' }, [
+        { name: 'menu.png', data: await png() },
+        { name: 'jeu.png', data: await png(16, 16) },
+      ]),
+    )
+    expect(res.status).toBe(201)
+    expect(ctx.repo.listArtifacts({ kind: 'screenshot', limit: 10, offset: 0 }).total).toBe(2)
+    expect(ctx.sent).toHaveLength(1)
+    expect(ctx.sent[0]!.channelId).toBe(CHANNEL_A)
+    expect(ctx.sent[0]!.files).toHaveLength(2)
+  })
+
   test('release avec changelog : note de version stockée', async () => {
     const res = await ingest(
       ingestForm({ project_slug: 'mon-mod', kind: 'release', version: '2.0.0', title: 'v2', changelog: '- nouveauté' }),
