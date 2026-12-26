@@ -34,16 +34,16 @@ export const webhookRoutes = (ctx: AppContext) => {
     // valide ne fait ni lire ni valider son corps.
     .onRequest(({ request, set }) => {
       if (!new URL(request.url).pathname.startsWith('/api/webhooks/')) return
+      // Une clé valide passe toujours : un X-Forwarded-For forgé ne peut pas bloquer la CI d'autrui.
+      if (verifyApiKey(ctx.repo, request.headers.get('x-api-key'), 'ingest')) return
       const ip = clientIp(request)
       if (limiter.blocked(ip)) {
         set.status = 429
         return { error: 'too_many_attempts', message: 'Trop d’échecs d’authentification, réessayez plus tard.' }
       }
-      if (!verifyApiKey(ctx.repo, request.headers.get('x-api-key'), 'ingest')) {
-        limiter.fail(ip)
-        set.status = 401
-        return { error: 'unauthorized', message: 'Clé API absente, invalide ou révoquée (header x-api-key).' }
-      }
+      limiter.fail(ip)
+      set.status = 401
+      return { error: 'unauthorized', message: 'Clé API absente, invalide ou révoquée (header x-api-key).' }
     })
     .post(
       '/ingest',

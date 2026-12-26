@@ -1,5 +1,5 @@
 /** Compte les échecs par clé (IP) sur une fenêtre glissante ; au-delà de `max`, la clé est bloquée. */
-export const createFailureLimiter = (opts: { max: number; windowMs: number; now?: () => number }) => {
+export const createFailureLimiter = (opts: { max: number; windowMs: number; now?: () => number; maxKeys?: number }) => {
   const now = opts.now ?? Date.now
   const failures = new Map<string, number[]>()
 
@@ -11,11 +11,23 @@ export const createFailureLimiter = (opts: { max: number; windowMs: number; now?
     return kept
   }
 
+  const maxKeys = opts.maxKeys ?? 10_000
+
   return {
     blocked: (key: string): boolean => recent(key).length >= opts.max,
     fail(key: string): void {
-      failures.set(key, [...recent(key), now()])
+      const list = [...recent(key), now()]
+      failures.delete(key) // réinsertion : la Map reste triée du moins au plus récemment vu
+      failures.set(key, list)
+      if (failures.size > maxKeys) {
+        for (const k of [...failures.keys()]) recent(k) // purge des fenêtres expirées
+        for (const k of failures.keys()) {
+          if (failures.size <= maxKeys) break
+          failures.delete(k)
+        }
+      }
     },
+    size: (): number => failures.size,
   }
 }
 

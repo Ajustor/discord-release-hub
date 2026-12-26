@@ -23,10 +23,11 @@ const ingest = (ip: string, key: string) => {
   )
 }
 
-test('20 échecs depuis une IP → 429, même avec une bonne clé ; les autres IP ne sont pas touchées', async () => {
+test('20 échecs depuis une IP → 429 ; une clé valide passe quand même ; les autres IP ne sont pas touchées', async () => {
   for (let i = 0; i < 20; i++) expect((await ingest('203.0.113.9', 'drh_mauvaise')).status).toBe(401)
-  const bloque = await ingest('203.0.113.9', ctx.apiKey)
+  const bloque = await ingest('203.0.113.9', 'drh_encore')
   expect(bloque.status).toBe(429)
+  expect((await ingest('203.0.113.9', ctx.apiKey)).status).toBe(201)
   expect(await bloque.json()).toMatchObject({ error: 'too_many_attempts' })
   expect((await ingest('198.51.100.7', 'drh_mauvaise')).status).toBe(401)
   expect((await ingest('198.51.100.7', ctx.apiKey)).status).toBe(201)
@@ -57,4 +58,11 @@ test('un X-Forwarded-For forgé par le client ne contourne pas le blocage', asyn
   }
   for (let i = 0; i < 20; i++) await forge(i)
   expect((await forge(99)).status).toBe(429)
+})
+
+test('le nombre d’adresses suivies est plafonné', () => {
+  const limiter = createFailureLimiter({ max: 20, windowMs: 60_000, maxKeys: 100 })
+  for (let i = 0; i < 1000; i++) limiter.fail(`ip-${i}`)
+  expect(limiter.size()).toBeLessThanOrEqual(100)
+  expect(limiter.blocked('ip-999')).toBe(false)
 })
