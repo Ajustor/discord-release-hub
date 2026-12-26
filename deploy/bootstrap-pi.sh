@@ -147,6 +147,8 @@ if $can_push; then
     | gh api -X PUT "repos/$REPO/environments/$ENV_NAME" --input - --silent
   gh api "repos/$REPO/environments/$ENV_NAME/deployment-branch-policies" --jq '.branch_policies[].name' | grep -qx main \
     || gh api -X POST "repos/$REPO/environments/$ENV_NAME/deployment-branch-policies" -f name=main -f type=branch --silent
+  policies=$(gh api "repos/$REPO/environments/$ENV_NAME/deployment-branch-policies" --jq '.branch_policies[] | "\(.type // "branch"):\(.name)"')
+  [ "$policies" = "branch:main" ] || die "politique de branches inattendue pour $ENV_NAME : $(echo $policies) — à corriger avant d'y déposer des secrets"
   ok "environnement $ENV_NAME limité à main"
   for name in "${!SECRETS[@]}"; do
     printf '%s' "${SECRETS[$name]}" | gh secret set "$name" --env "$ENV_NAME" --repo "$REPO"
