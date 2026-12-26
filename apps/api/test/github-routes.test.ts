@@ -69,7 +69,8 @@ test('manifest : permissions exactes, aucun webhook, cookie de state', async () 
     metadata: 'read',
   })
   expect(m.public).toBe(false)
-  expect(m.hook_attributes).toEqual({ active: false })
+  // GitHub exige hook_attributes.url même pour un webhook inactif (« "url" wasn't supplied »).
+  expect(m.hook_attributes).toEqual({ url: 'https://hub.example.test/api/github/webhook', active: false })
   expect(m.redirect_url).toBe('https://hub.example.test/api/github/manifest/callback')
   expect(m.setup_url).toBe('https://hub.example.test/github')
   expect(m.setup_on_update).toBe(true)

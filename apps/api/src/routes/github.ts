@@ -59,7 +59,8 @@ export const githubRoutes = (ctx: AppContext) => {
         setup_url: `${ctx.config.publicUrl}/github`,
         setup_on_update: true,
         public: false,
-        hook_attributes: { active: false },
+        // Webhook inactif (aucun événement reçu), mais GitHub exige quand même son url.
+        hook_attributes: { url: `${ctx.config.publicUrl}/api/github/webhook`, active: false },
         default_permissions: {
           contents: 'write',
           pull_requests: 'write',
