@@ -137,10 +137,10 @@ jobs:
           done
           echo "❌ Pi injoignable via Tailscale — diagnostic :"
           case "$PI_HOST" in 100.*|*.ts.net) echo "PI_HOST a la forme d'une adresse tailnet" ;; *) echo "⚠️ PI_HOST ne ressemble pas à une IP Tailscale (100.x) ni à un nom .ts.net" ;; esac
-          tailscale status || true
-          echo "— whois (la cible est-elle un nœud du tailnet ?)"; tailscale whois "$PI_HOST" || true
-          echo "— ping Tailscale (ignore la politique d'accès)"; timeout 20 tailscale ping -c 3 "$PI_HOST" || true
-          echo "— ping TSMP (échoue si la politique ou shields-up bloquent)"; timeout 20 tailscale ping --tsmp -c 3 "$PI_HOST" || true
+          sudo tailscale status || true
+          echo "— whois (la cible est-elle un nœud du tailnet ?)"; sudo tailscale whois "$PI_HOST" || true
+          echo "— ping Tailscale (ignore la politique d'accès)"; timeout 20 sudo tailscale ping -c 3 "$PI_HOST" || true
+          echo "— ping TSMP (échoue si la politique ou shields-up bloquent)"; timeout 20 sudo tailscale ping --tsmp -c 3 "$PI_HOST" || true
           exit 1
 
       - name: Copier docker-compose.yml sur le Pi
