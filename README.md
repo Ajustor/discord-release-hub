@@ -87,6 +87,17 @@ mkdir -p ~/release-hub && cd ~/release-hub
 mkdir -p data/sqlite data/artifacts   # appartenant à l'uid 1000
 ```
 
+### Initialisation automatique du Pi
+
+`deploy/bootstrap-pi.sh` fait tout depuis le Pi : vérifie Docker et Tailscale, crée `~/release-hub` (dossiers `data/`, compose, `.env` interactif), génère la clé de déploiement (autorisée depuis le tailnet uniquement), relève l'IP Tailscale et la clé d'hôte, puis pousse les secrets dans l'environnement `production` (via `gh` sur le Pi, sinon il affiche les commandes à lancer depuis le PC).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ajustor/discord-release-hub/main/deploy/bootstrap-pi.sh -o bootstrap-pi.sh
+bash bootstrap-pi.sh            # --no-push, --dir, --ref, --yes : voir --help
+```
+
+Seules les règles d'accès Tailscale et le client OAuth se créent à la main (console), comme décrit ci-dessous.
+
 ### Tailscale
 
 Le runner GitHub rejoint le tailnet le temps du job (nœud éphémère `tag:ci`) et se connecte au Pi en SSH : aucun port n'est ouvert sur Internet.
