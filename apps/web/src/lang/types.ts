@@ -97,5 +97,8 @@ export interface Catalogue {
     readonly slugInvalide: string
     readonly autreAdresse: string
     readonly ouvrirPublique: string
+    readonly rechercher: string
+    readonly compte: (values: { readonly n: string | number; readonly total: string | number }) => string
+    readonly aucunResultat: string
   }
 }

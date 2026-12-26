@@ -11,6 +11,19 @@
   let enCours = ''
   let erreur = ''
   let succes: { projet: string; pr: string } | null = null
+  let recherche = ''
+
+  // Filtre sur le nom du dépôt et le projet branché, sans tenir compte de la casse ni des accents.
+  const normaliser = (texte: string) => texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const correspond = (depot: DepotGitHub, termes: string) =>
+    termes
+      .split(/\s+/)
+      .filter(Boolean)
+      .every((terme) => normaliser(`${depot.full_name} ${depot.project_slug ?? ''}`).includes(terme))
+  const filtres = () => {
+    const termes = normaliser(recherche.trim())
+    return termes ? depots.filter((depot) => correspond(depot, termes)) : depots
+  }
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
   const slugParDefaut = (depot: DepotGitHub) =>
@@ -145,6 +158,20 @@
       {#if depots.length === 0}
         <p>{t.github.aucunDepot}</p>
       {:else}
+        <div class="recherche">
+          <input
+            type="search"
+            aria-label={t.github.rechercher}
+            placeholder={t.github.rechercher}
+            value={recherche}
+            on:input={(e) => (recherche = (e.currentTarget as HTMLInputElement).value)}
+          />
+          <span class="doux" role="status">{t.github.compte({ n: filtres().length, total: depots.length })}</span>
+        </div>
+      {/if}
+      {#if depots.length > 0 && filtres().length === 0}
+        <p>{t.github.aucunResultat}</p>
+      {:else if depots.length > 0}
         <table>
           <thead>
             <tr>
@@ -155,7 +182,7 @@
             </tr>
           </thead>
           <tbody>
-            {#each depots as depot (depot.full_name)}
+            {#each filtres() as depot (depot.full_name)}
               <tr>
                 <td>{depot.full_name}</td>
                 <td>
@@ -256,6 +283,17 @@
     width: 100%;
     min-height: 2.25rem;
     padding: 0.25rem 0.5rem;
+  }
+
+  .recherche {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    margin-bottom: 0.75rem;
+  }
+
+  .recherche input {
+    max-width: 24rem;
   }
 
   .boutons {
