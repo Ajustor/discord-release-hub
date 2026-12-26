@@ -61,6 +61,9 @@ export const t: Catalogue = {
       return active().app.pied
     },
     erreur: (...values) => active().app.erreur(...values),
+    get github() {
+      return active().app.github
+    },
   },
   accueil: {
     get titre() {
@@ -192,5 +195,84 @@ export const t: Catalogue = {
     },
     page: (...values) => active().galerie.page(...values),
     alt: (...values) => active().galerie.alt(...values),
+  },
+  github: {
+    get titre() {
+      return active().github.titre
+    },
+    get intro() {
+      return active().github.intro
+    },
+    get reserve() {
+      return active().github.reserve
+    },
+    get sansLien() {
+      return active().github.sansLien
+    },
+    lienPublic: (...values) => active().github.lienPublic(...values),
+    get nonConfigure() {
+      return active().github.nonConfigure
+    },
+    get creer() {
+      return active().github.creer
+    },
+    get installer() {
+      return active().github.installer
+    },
+    get reglages() {
+      return active().github.reglages
+    },
+    get depots() {
+      return active().github.depots
+    },
+    get aucunDepot() {
+      return active().github.aucunDepot
+    },
+    get depot() {
+      return active().github.depot
+    },
+    get projet() {
+      return active().github.projet
+    },
+    get etat() {
+      return active().github.etat
+    },
+    get branche() {
+      return active().github.branche
+    },
+    get nonBranche() {
+      return active().github.nonBranche
+    },
+    get voirPr() {
+      return active().github.voirPr
+    },
+    get brancher() {
+      return active().github.brancher
+    },
+    get rebrancher() {
+      return active().github.rebrancher
+    },
+    get debrancher() {
+      return active().github.debrancher
+    },
+    get confirmerDebrancher() {
+      return active().github.confirmerDebrancher
+    },
+    succes: (...values) => active().github.succes(...values),
+    get supprimer() {
+      return active().github.supprimer
+    },
+    get confirmerSupprimer() {
+      return active().github.confirmerSupprimer
+    },
+    get slugInvalide() {
+      return active().github.slugInvalide
+    },
+    get autreAdresse() {
+      return active().github.autreAdresse
+    },
+    get ouvrirPublique() {
+      return active().github.ouvrirPublique
+    },
   },
 }

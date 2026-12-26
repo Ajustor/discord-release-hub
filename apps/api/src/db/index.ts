@@ -60,6 +60,25 @@ const MIGRATIONS: string[] = [
     created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   `,
+  // 2 — connecteur GitHub : l'app de l'instance (une ligne) et les dépôts branchés.
+  `
+  CREATE TABLE github_app (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    app_id      INTEGER NOT NULL,
+    slug        TEXT NOT NULL,
+    client_id   TEXT NOT NULL,
+    pem         TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE github_links (
+    repo_full_name  TEXT PRIMARY KEY,
+    installation_id INTEGER NOT NULL,
+    project_slug    TEXT NOT NULL,
+    api_key_id      TEXT NOT NULL,
+    pr_url          TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `,
 ]
 
 export const openDatabase = (path: string): Database => {

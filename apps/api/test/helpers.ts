@@ -11,6 +11,7 @@ import { createApiKey } from '../src/services/apikeys.ts'
 import { createAuth, type DiscordOAuth, type DiscordUserGuild } from '../src/services/auth.ts'
 import { createDispatcher, createSubscriptionCache, type OutgoingMessage } from '../src/services/dispatcher.ts'
 import { createStorage } from '../src/services/storage.ts'
+import { GitHubError, type GitHubApi } from '../src/services/github.ts'
 
 export const GUILD = '111111111111111111'
 export const OTHER_GUILD = '999999999999999999'
@@ -19,12 +20,14 @@ export const CHANNEL_B = '333333333333333333'
 export const ROLE = '444444444444444444'
 export const BASE = 'http://localhost'
 
-export const createTestContext = (overrides: Partial<Config> = {}) => {
+export const createTestContext = (overrides: Partial<Config> = {}, directoryOverrides: Partial<GuildDirectory> = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'drh-test-'))
   const config: Config = {
     port: 0,
     publicUrl: 'https://hub.example.test',
     extraUrls: ['http://192.168.1.50:8080'],
+    webhookPublicUrl: 'https://hooks.example.test',
+    adminUserIds: [],
     dataDir: dir,
     sqlitePath: ':memory:',
     artifactsDir: join(dir, 'artifacts'),
@@ -65,6 +68,8 @@ export const createTestContext = (overrides: Partial<Config> = {}) => {
     ],
     roles: () => [{ id: ROLE, name: 'Testeurs', color: 0 }],
     inviteUrl: () => 'https://discord.test/invite',
+    ownerIds: () => ['555555555555555555'],
+    ...directoryOverrides,
   }
   const auth = createAuth({ repo, oauth, sessionTtlHours: config.sessionTtlHours })
   const dispatcher = createDispatcher({
@@ -72,11 +77,55 @@ export const createTestContext = (overrides: Partial<Config> = {}) => {
     notifier: { send: async (m) => void sent.push(m) },
     publicUrl: config.publicUrl,
   })
-  const app = createApp({ config, repo, storage, cache, dispatcher, auth, directory })
+  // Faux GitHub : enregistre chaque appel ; `fail` fait échouer l'étape nommée (ex. 'setVariable').
+  const github = {
+    calls: [] as string[],
+    secrets: {} as Record<string, string>,
+    files: {} as Record<string, string>,
+    fail: null as string | null,
+    /** Contenu du workflow déjà présent sur la branche par défaut (dépôt déjà branché et PR fusionnée). */
+    defaultBranchWorkflow: null as string | null,
+  }
+  const githubApi: GitHubApi = {
+    convertManifest: async (code) => {
+      github.calls.push(`convertManifest ${code}`)
+      return { id: 42, slug: 'release-hub-test', client_id: 'Iv1.test', pem: 'PEM' }
+    },
+    listRepositories: async () => [{ full_name: 'o/r', installation_id: 7, default_branch: 'main', private: false }],
+    installationClient: async (_app, installationId) => {
+      const step = (name: string, detail: string) => {
+        github.calls.push(`${name} ${detail}`.trim())
+        if (github.fail && `${name} ${detail}`.startsWith(github.fail)) throw new GitHubError(403, `GitHub ${name} → 403 : interdit`)
+      }
+      github.calls.push(`installation ${installationId}`)
+      return {
+        getRepo: async () => ({ default_branch: 'main' }),
+        getFile: async () => github.defaultBranchWorkflow,
+        setSecret: async (_full, name, value) => {
+          step('setSecret', name)
+          github.secrets[name] = value
+        },
+        setVariable: async (_full, name, value) => step('setVariable', `${name}=${value}`),
+        ensureBranch: async (_full, branch, from) => step('ensureBranch', `${branch} ${from}`),
+        putFile: async (_full, _branch, path, content) => {
+          step('putFile', path)
+          github.files[path] = content
+        },
+        ensurePullRequest: async () => {
+          step('ensurePullRequest', '')
+          return 'https://github.com/o/r/pull/1'
+        },
+      }
+    },
+  }
+  const context = { config, repo, storage, cache, dispatcher, auth, directory, github: githubApi }
+  const app = createApp(context)
   const { key } = createApiKey(repo, 'ci')
 
   return {
     app,
+    context,
+    github,
     repo,
     storage,
     sent,

@@ -16,6 +16,7 @@ export interface Catalogue {
     readonly deconnexion: string
     readonly pied: string
     readonly erreur: (values: { readonly message: string | number }) => string
+    readonly github: string
   }
   readonly accueil: {
     readonly titre: string
@@ -67,5 +68,34 @@ export interface Catalogue {
     readonly suivante: string
     readonly page: (values: { readonly page: string | number; readonly pages: string | number }) => string
     readonly alt: (values: { readonly projet: string | number; readonly version: string | number }) => string
+  }
+  readonly github: {
+    readonly titre: string
+    readonly intro: string
+    readonly reserve: string
+    readonly sansLien: string
+    readonly lienPublic: (values: { readonly url: string | number }) => string
+    readonly nonConfigure: string
+    readonly creer: string
+    readonly installer: string
+    readonly reglages: string
+    readonly depots: string
+    readonly aucunDepot: string
+    readonly depot: string
+    readonly projet: string
+    readonly etat: string
+    readonly branche: string
+    readonly nonBranche: string
+    readonly voirPr: string
+    readonly brancher: string
+    readonly rebrancher: string
+    readonly debrancher: string
+    readonly confirmerDebrancher: string
+    readonly succes: (values: { readonly projet: string | number }) => string
+    readonly supprimer: string
+    readonly confirmerSupprimer: string
+    readonly slugInvalide: string
+    readonly autreAdresse: string
+    readonly ouvrirPublique: string
   }
 }

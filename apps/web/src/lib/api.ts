@@ -4,6 +4,24 @@ export interface Utilisateur {
   id: string
   username: string
   avatar: string | null
+  is_admin: boolean
+}
+
+export interface EtatGitHub {
+  configured: boolean
+  app?: { slug: string; install_url: string; settings_url: string }
+  webhook_url: string | null
+  public_url: string
+}
+
+export interface DepotGitHub {
+  full_name: string
+  installation_id: number
+  default_branch: string
+  private: boolean
+  linked: boolean
+  pr_url: string | null
+  project_slug: string | null
 }
 
 export interface ServeurResume {
@@ -101,6 +119,16 @@ export const api = {
   projets: () => appel<string[]>('/api/projects'),
   artefacts: (filtres: URLSearchParams, signal?: AbortSignal) =>
     appel<PageArtefacts>(`/api/artifacts?${filtres}`, signal ? { signal } : {}),
+  github: () => appel<EtatGitHub>('/api/github'),
+  manifesteGitHub: () => appel<{ action: string; manifest: string }>('/api/github/manifest', { method: 'POST' }),
+  depotsGitHub: () => appel<DepotGitHub[]>('/api/github/repos'),
+  brancher: (repo: string, project_slug: string) =>
+    appel<{ pr_url: string; project_slug: string }>('/api/github/connect', {
+      method: 'POST',
+      body: JSON.stringify({ repo, project_slug }),
+    }),
+  debrancher: (repo: string) => appel<{ ok: true }>(`/api/github/links/${repo}`, { method: 'DELETE' }),
+  supprimerGitHub: () => appel<{ ok: true }>('/api/github', { method: 'DELETE' }),
 }
 
 /** URL de connexion Discord, avec retour sur la page courante. */

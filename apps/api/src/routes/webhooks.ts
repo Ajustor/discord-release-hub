@@ -1,8 +1,9 @@
 import { Elysia, t } from 'elysia'
 import type { AppContext } from '../context.ts'
 import type { Artifact } from '../db/repo.ts'
-import { verifyApiKey } from '../services/apikeys.ts'
+import { canIngestProject, verifyApiKey } from '../services/apikeys.ts'
 import { compressIfNeeded, isSupportedImage } from '../services/images.ts'
+import { clientIp, createFailureLimiter } from '../services/ratelimit.ts'
 
 const ImageFiles = t.Files({ type: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'] })
 
@@ -25,20 +26,32 @@ const publicArtifact = ({ file_path: _, ...artifact }: Artifact) => ({
 
 export { publicArtifact }
 
-export const webhookRoutes = (ctx: AppContext) =>
-  new Elysia({ prefix: '/api/webhooks' })
+export const webhookRoutes = (ctx: AppContext) => {
+  // Point d'ingestion public (Funnel) : on freine les essais de clés.
+  const limiter = createFailureLimiter({ max: 20, windowMs: 10 * 60_000 })
+  return new Elysia({ prefix: '/api/webhooks' })
     // Authentification **avant** le parsing du multipart : une requête sans clé
     // valide ne fait ni lire ni valider son corps.
     .onRequest(({ request, set }) => {
       if (!new URL(request.url).pathname.startsWith('/api/webhooks/')) return
-      if (!verifyApiKey(ctx.repo, request.headers.get('x-api-key'), 'ingest')) {
-        set.status = 401
-        return { error: 'unauthorized', message: 'Clé API absente, invalide ou révoquée (header x-api-key).' }
+      // Une clé valide passe toujours : un X-Forwarded-For forgé ne peut pas bloquer la CI d'autrui.
+      if (verifyApiKey(ctx.repo, request.headers.get('x-api-key'), 'ingest')) return
+      const ip = clientIp(request)
+      if (limiter.blocked(ip)) {
+        set.status = 429
+        return { error: 'too_many_attempts', message: 'Trop d’échecs d’authentification, réessayez plus tard.' }
       }
+      limiter.fail(ip)
+      set.status = 401
+      return { error: 'unauthorized', message: 'Clé API absente, invalide ou révoquée (header x-api-key).' }
     })
     .post(
       '/ingest',
-      async ({ body, set }) => {
+      async ({ body, set, request }) => {
+        if (!canIngestProject(ctx.repo, request.headers.get('x-api-key'), body.project_slug)) {
+          set.status = 403
+          return { error: 'forbidden_project', message: `Cette clé ne peut pas publier pour le projet « ${body.project_slug} ».` }
+        }
         const files = [...(body.files ?? []), ...(body['files[]'] ?? [])]
         const created: Artifact[] = []
         const images: { artifact: Artifact; absolutePath: string }[] = []
@@ -107,3 +120,4 @@ export const webhookRoutes = (ctx: AppContext) =>
       },
       { body: IngestBody, type: 'multipart/form-data' },
     )
+}

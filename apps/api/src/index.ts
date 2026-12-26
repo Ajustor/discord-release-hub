@@ -7,6 +7,7 @@ import { nullDirectory } from './discord/types.ts'
 import { createAuth, createDiscordOAuth } from './services/auth.ts'
 import { createDispatcher, createSubscriptionCache, type Notifier } from './services/dispatcher.ts'
 import { runRetention } from './services/retention.ts'
+import { createGitHubApi } from './services/github.ts'
 import { createStorage } from './services/storage.ts'
 
 const config = loadConfig()
@@ -50,6 +51,7 @@ const app = createApp({
   dispatcher: createDispatcher({ cache, notifier, publicUrl: config.publicUrl }),
   auth: createAuth({ repo, oauth, sessionTtlHours: config.sessionTtlHours }),
   directory: bot ?? nullDirectory,
+  github: createGitHubApi(),
 }).listen({ port: config.port, hostname: '0.0.0.0' })
 
 console.log(`[api] à l'écoute sur :${app.server?.port}`)

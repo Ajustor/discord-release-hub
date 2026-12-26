@@ -1,6 +1,7 @@
 import { Elysia, t } from 'elysia'
 import type { AppContext } from '../context.ts'
 import { SESSION_COOKIE, STATE_COOKIE } from '../services/auth.ts'
+import { isAdmin } from './admin.ts'
 import { sessionPlugin } from './session.ts'
 
 export const authRoutes = (ctx: AppContext) => {
@@ -84,6 +85,7 @@ export const authRoutes = (ctx: AppContext) => {
       return {
         id: session.user_id,
         username: session.username,
+        is_admin: isAdmin(ctx, session.user_id),
         avatar: session.avatar ? `https://cdn.discordapp.com/avatars/${session.user_id}/${session.avatar}.png?size=64` : null,
       }
     })

@@ -18,6 +18,10 @@ export interface Config {
   publicUrl: string
   /** Autres adresses de l'UI (ex. accès réseau local), acceptées pour la connexion Discord. */
   extraUrls: string[]
+  /** URL publique (Tailscale Funnel) du seul point d'ingestion, posée dans les dépôts GitHub branchés. */
+  webhookPublicUrl: string
+  /** Administrateurs de l'instance (en plus du propriétaire de l'application Discord). */
+  adminUserIds: string[]
   dataDir: string
   sqlitePath: string
   artifactsDir: string
@@ -47,6 +51,11 @@ export const loadConfig = (): Config => {
     extraUrls: env('EXTRA_URLS', '')
       .split(',')
       .map((u) => u.trim().replace(/\/$/, ''))
+      .filter(Boolean),
+    webhookPublicUrl: env('WEBHOOK_PUBLIC_URL', '').replace(/\/$/, ''),
+    adminUserIds: env('ADMIN_USER_IDS', '')
+      .split(',')
+      .map((id) => id.trim())
       .filter(Boolean),
     dataDir,
     sqlitePath: env('SQLITE_PATH', `${dataDir}/sqlite/hub.db`),

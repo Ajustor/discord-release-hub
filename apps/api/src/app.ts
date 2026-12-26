@@ -2,6 +2,7 @@ import { Elysia } from 'elysia'
 import type { AppContext } from './context.ts'
 import { artifactRoutes } from './routes/artifacts.ts'
 import { authRoutes } from './routes/auth.ts'
+import { githubRoutes } from './routes/github.ts'
 import { guildRoutes } from './routes/guilds.ts'
 import { webhookRoutes } from './routes/webhooks.ts'
 
@@ -33,5 +34,6 @@ export const createApp = (ctx: AppContext) =>
     .use(guildRoutes(ctx))
     .use(artifactRoutes(ctx))
     .use(authRoutes(ctx))
+    .use(githubRoutes(ctx))
 
 export type App = ReturnType<typeof createApp>
