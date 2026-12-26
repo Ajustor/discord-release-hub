@@ -1,0 +1,177 @@
+import { afterEach, expect, test } from 'bun:test'
+import { verifyApiKey } from '../src/services/apikeys.ts'
+import { BASE, createTestContext } from './helpers.ts'
+
+let ctx: ReturnType<typeof createTestContext>
+afterEach(() => ctx.cleanup())
+
+const cookiesOf = (res: Response) =>
+  res.headers
+    .getSetCookie()
+    .map((c) => c.split(';')[0]!)
+    .join('; ')
+
+const call = async (method: string, path: string, opts: { cookie?: string; body?: unknown } = {}) =>
+  ctx.app.handle(
+    new Request(`${BASE}${path}`, {
+      method,
+      headers: {
+        cookie: opts.cookie ?? (await ctx.login()),
+        ...(opts.body ? { 'content-type': 'application/json' } : {}),
+      },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    }),
+  )
+
+const configurer = () =>
+  ctx.repo.saveGitHubApp({ app_id: 42, slug: 'release-hub-test', client_id: 'Iv1.test', pem: 'PEM' })
+
+test('non admin → 403 sur /api/github', async () => {
+  ctx = createTestContext({}, { ownerIds: () => [] })
+  expect((await call('GET', '/api/github')).status).toBe(403)
+  expect((await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'r' } })).status).toBe(403)
+})
+
+test('état : non configuré, puis configuré avec liens d’installation', async () => {
+  ctx = createTestContext()
+  expect(await (await call('GET', '/api/github')).json()).toMatchObject({
+    configured: false,
+    webhook_url: 'https://hooks.example.test',
+    links: [],
+  })
+  configurer()
+  expect(await (await call('GET', '/api/github')).json()).toMatchObject({
+    configured: true,
+    app: {
+      slug: 'release-hub-test',
+      install_url: 'https://github.com/apps/release-hub-test/installations/new',
+      settings_url: 'https://github.com/settings/apps/release-hub-test',
+    },
+  })
+})
+
+test('manifest : permissions exactes, aucun webhook, cookie de state', async () => {
+  ctx = createTestContext()
+  const res = await call('POST', '/api/github/manifest')
+  expect(res.status).toBe(200)
+  const { action, manifest } = (await res.json()) as { action: string; manifest: string }
+  const state = new URL(action).searchParams.get('state')
+  expect(action).toStartWith('https://github.com/settings/apps/new?state=')
+  expect(cookiesOf(res)).toContain(`drh_gh_state=${state}`)
+  const m = JSON.parse(manifest)
+  expect(m.default_permissions).toEqual({
+    contents: 'write',
+    pull_requests: 'write',
+    workflows: 'write',
+    secrets: 'write',
+    actions_variables: 'write',
+    metadata: 'read',
+  })
+  expect(m.public).toBe(false)
+  expect(m.hook_attributes).toEqual({ active: false })
+  expect(m.redirect_url).toBe('https://hub.example.test/api/github/manifest/callback')
+  expect(m.setup_url).toBe('https://hub.example.test/github')
+  expect(m.setup_on_update).toBe(true)
+  expect(m.name.length).toBeLessThanOrEqual(34)
+})
+
+test('callback du manifest : state absent ou différent → 400 sans rien écrire ; bon state → app enregistrée', async () => {
+  ctx = createTestContext()
+  const session = await ctx.login()
+  const manifest = await call('POST', '/api/github/manifest', { cookie: session })
+  const state = new URL(((await manifest.json()) as { action: string }).action).searchParams.get('state')
+  const avecState = `${session}; ${cookiesOf(manifest)}`
+
+  expect((await call('GET', `/api/github/manifest/callback?code=c&state=${state}`, { cookie: session })).status).toBe(400)
+  expect((await call('GET', '/api/github/manifest/callback?code=c&state=autre', { cookie: avecState })).status).toBe(400)
+  expect(ctx.repo.getGitHubApp()).toBeNull()
+
+  const ok = await call('GET', `/api/github/manifest/callback?code=c&state=${state}`, { cookie: avecState })
+  expect(ok.status).toBe(302)
+  expect(ok.headers.get('location')).toBe('https://hub.example.test/github')
+  expect(ctx.repo.getGitHubApp()).toMatchObject({ app_id: 42, slug: 'release-hub-test' })
+  expect(ctx.github.calls).toContain('convertManifest c')
+})
+
+test('brancher sans lien public → 409, aucune clé créée', async () => {
+  ctx = createTestContext({ webhookPublicUrl: '' })
+  configurer()
+  const res = await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'r' } })
+  expect(res.status).toBe(409)
+  expect(await res.json()).toMatchObject({ error: 'no_webhook_url' })
+  expect(ctx.repo.listApiKeys().filter((k) => k.name.startsWith('github:'))).toHaveLength(0)
+})
+
+test('brancher : secret, variables, branche, workflow, PR — dans cet ordre', async () => {
+  ctx = createTestContext()
+  configurer()
+  const res = await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'mon-projet' } })
+  expect(res.status).toBe(200)
+  expect(await res.json()).toEqual({ pr_url: 'https://github.com/o/r/pull/1', project_slug: 'mon-projet' })
+  expect(ctx.github.calls).toEqual([
+    'installation 7',
+    'setSecret RELEASE_HUB_KEY',
+    'setVariable RELEASE_HUB_URL=https://hooks.example.test',
+    'setVariable RELEASE_HUB_PROJECT=mon-projet',
+    'ensureBranch release-hub/annonce main',
+    'putFile .github/workflows/release-hub.yml',
+    'ensurePullRequest',
+  ])
+  expect(verifyApiKey(ctx.repo, ctx.github.secrets.RELEASE_HUB_KEY, 'ingest')).toBe(true)
+  expect(ctx.github.files['.github/workflows/release-hub.yml']).toContain('${{ vars.RELEASE_HUB_URL }}')
+  expect(ctx.repo.getGitHubLink('o/r')).toMatchObject({ project_slug: 'mon-projet', pr_url: 'https://github.com/o/r/pull/1' })
+})
+
+test('rebrancher : l’ancienne clé est révoquée, un seul lien', async () => {
+  ctx = createTestContext()
+  configurer()
+  await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'r' } })
+  const ancienne = ctx.github.secrets.RELEASE_HUB_KEY
+  await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'r' } })
+  expect(verifyApiKey(ctx.repo, ancienne, 'ingest')).toBe(false)
+  expect(verifyApiKey(ctx.repo, ctx.github.secrets.RELEASE_HUB_KEY, 'ingest')).toBe(true)
+  expect(ctx.repo.listGitHubLinks()).toHaveLength(1)
+})
+
+test('échec GitHub en cours de route → 502 et la nouvelle clé est révoquée', async () => {
+  ctx = createTestContext()
+  configurer()
+  ctx.github.fail = 'setVariable'
+  const res = await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'r' } })
+  expect(res.status).toBe(502)
+  expect(await res.json()).toMatchObject({ error: 'github' })
+  expect(verifyApiKey(ctx.repo, ctx.github.secrets.RELEASE_HUB_KEY, 'ingest')).toBe(false)
+  expect(ctx.repo.getGitHubLink('o/r')).toBeNull()
+})
+
+test('dépôt inconnu de l’app → 404 ; slug invalide → 422', async () => {
+  ctx = createTestContext()
+  configurer()
+  expect((await call('POST', '/api/github/connect', { body: { repo: 'x/y', project_slug: 'r' } })).status).toBe(404)
+  expect((await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'Pas Bon!' } })).status).toBe(422)
+})
+
+test('débrancher : clé révoquée, lien supprimé ; supprimer la liaison révoque tout', async () => {
+  ctx = createTestContext()
+  configurer()
+  await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'r' } })
+  const cle = ctx.github.secrets.RELEASE_HUB_KEY
+  expect((await call('DELETE', '/api/github/links/o/r')).status).toBe(200)
+  expect(verifyApiKey(ctx.repo, cle, 'ingest')).toBe(false)
+  expect(ctx.repo.getGitHubLink('o/r')).toBeNull()
+
+  await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'r' } })
+  const cle2 = ctx.github.secrets.RELEASE_HUB_KEY
+  expect((await call('DELETE', '/api/github')).status).toBe(200)
+  expect(verifyApiKey(ctx.repo, cle2, 'ingest')).toBe(false)
+  expect(ctx.repo.getGitHubApp()).toBeNull()
+})
+
+test('liste des dépôts avec leur état', async () => {
+  ctx = createTestContext()
+  configurer()
+  await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'r' } })
+  expect(await (await call('GET', '/api/github/repos')).json()).toEqual([
+    { full_name: 'o/r', installation_id: 7, default_branch: 'main', private: false, linked: true, pr_url: 'https://github.com/o/r/pull/1', project_slug: 'r' },
+  ])
+})

@@ -83,3 +83,20 @@ test('setVariable : PATCH puis POST si la variable n’existe pas', async () => 
   await client.setVariable('o/r', 'RELEASE_HUB_URL', 'https://h')
   expect(f.calls.filter((c) => c.path.startsWith('/repos/o/r/actions/variables')).map((c) => c.method)).toEqual(['PATCH', 'POST'])
 })
+
+test('ensureBranch : branche déjà présente (PR fermée, branche restée) → aucune création', async () => {
+  const f = fakeFetch({ 'GET /repos/o/r/git/ref/heads/release-hub/annonce': { object: { sha: 'a' } } })
+  const client = await createGitHubApi(f.impl).installationClient(app, 7)
+  await client.ensureBranch('o/r', 'release-hub/annonce', 'main')
+  expect(f.calls.some((c) => c.method === 'POST' && c.path === '/repos/o/r/git/refs')).toBe(false)
+})
+
+test('ensureBranch : branche absente → créée depuis la branche par défaut', async () => {
+  const f = fakeFetch({
+    'GET /repos/o/r/git/ref/heads/main': { object: { sha: 'base' } },
+    'POST /repos/o/r/git/refs': {},
+  })
+  const client = await createGitHubApi(f.impl).installationClient(app, 7)
+  await client.ensureBranch('o/r', 'release-hub/annonce', 'main')
+  expect(f.calls.find((c) => c.path === '/repos/o/r/git/refs')?.body).toEqual({ ref: 'refs/heads/release-hub/annonce', sha: 'base' })
+})
