@@ -68,6 +68,23 @@ export interface ArtifactFilter {
   offset: number
 }
 
+export interface GitHubAppRow {
+  app_id: number
+  slug: string
+  client_id: string
+  pem: string
+  created_at: string
+}
+
+export interface GitHubLink {
+  repo_full_name: string
+  installation_id: number
+  project_slug: string
+  api_key_id: string
+  pr_url: string | null
+  created_at: string
+}
+
 export const createRepo = (db: Database) => ({
   db,
 
@@ -227,6 +244,47 @@ export const createRepo = (db: Database) => ({
 
   purgeExpiredSessions(): void {
     db.query(`DELETE FROM sessions WHERE expires_at <= datetime('now')`).run()
+  },
+
+  // ── connecteur GitHub ─────────────────────────────────────────────────────
+  getGitHubApp(): GitHubAppRow | null {
+    return db.query('SELECT app_id, slug, client_id, pem, created_at FROM github_app WHERE id = 1').get() as GitHubAppRow | null
+  },
+
+  saveGitHubApp(app: Omit<GitHubAppRow, 'created_at'>): void {
+    db.query(
+      `INSERT INTO github_app (id, app_id, slug, client_id, pem) VALUES (1, $app_id, $slug, $client_id, $pem)
+       ON CONFLICT (id) DO UPDATE SET app_id = excluded.app_id, slug = excluded.slug,
+         client_id = excluded.client_id, pem = excluded.pem, created_at = datetime('now')`,
+    ).run({ ...app })
+  },
+
+  deleteGitHubApp(): void {
+    db.transaction(() => {
+      db.query('DELETE FROM github_links').run()
+      db.query('DELETE FROM github_app').run()
+    })()
+  },
+
+  listGitHubLinks(): GitHubLink[] {
+    return db.query('SELECT * FROM github_links ORDER BY repo_full_name').all() as GitHubLink[]
+  },
+
+  getGitHubLink(repoFullName: string): GitHubLink | null {
+    return db.query('SELECT * FROM github_links WHERE repo_full_name = ?').get(repoFullName) as GitHubLink | null
+  },
+
+  upsertGitHubLink(link: Omit<GitHubLink, 'created_at'>): void {
+    db.query(
+      `INSERT INTO github_links (repo_full_name, installation_id, project_slug, api_key_id, pr_url)
+       VALUES ($repo_full_name, $installation_id, $project_slug, $api_key_id, $pr_url)
+       ON CONFLICT (repo_full_name) DO UPDATE SET installation_id = excluded.installation_id,
+         project_slug = excluded.project_slug, api_key_id = excluded.api_key_id, pr_url = excluded.pr_url`,
+    ).run({ ...link })
+  },
+
+  deleteGitHubLink(repoFullName: string): void {
+    db.query('DELETE FROM github_links WHERE repo_full_name = ?').run(repoFullName)
   },
 })
 

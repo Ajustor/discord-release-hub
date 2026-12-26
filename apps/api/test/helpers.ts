@@ -25,6 +25,8 @@ export const createTestContext = (overrides: Partial<Config> = {}) => {
     port: 0,
     publicUrl: 'https://hub.example.test',
     extraUrls: ['http://192.168.1.50:8080'],
+    webhookPublicUrl: 'https://hooks.example.test',
+    adminUserIds: [],
     dataDir: dir,
     sqlitePath: ':memory:',
     artifactsDir: join(dir, 'artifacts'),
