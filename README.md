@@ -77,6 +77,18 @@ Un abonnement = (`project_slug`, `event_type`) → `channel_id`, avec `ping_role
 
 Les abonnements actifs sont mis en cache mémoire ; chaque `PUT` invalide ce cache, donc **le webhook suivant utilise la nouvelle configuration sans redémarrage**.
 
+## Connecteur GitHub
+
+Brancher un dépôt GitHub en un clic depuis l'UI (onglet **GitHub**, réservé à l'administrateur de l'instance : propriétaire de l'application Discord ou ID listé dans `ADMIN_USER_IDS`).
+
+1. **Lien public d'ingestion** : sur le Pi, `bash bootstrap-pi.sh --public-webhook` publie via Tailscale Funnel (port 10000) **uniquement** `/api/webhooks/*` et remplit `WEBHOOK_PUBLIC_URL`. L'UI, l'API d'administration et la galerie restent sur le tailnet. Prérequis console Tailscale : `"nodeAttrs": [{ "target": ["<ip-tailscale-du-pi>"], "attr": ["funnel"] }]`. Côté API : clé vérifiée avant lecture du corps, 20 échecs par IP en 10 min → 429.
+2. **Créer l'app GitHub** : bouton dans l'UI ; GitHub crée une app privée sur votre compte (permissions : contents, pull requests, workflows, secrets, variables Actions — aucun webhook) et renvoie ses identifiants au Hub, qui ne garde que l'identifiant et la clé privée.
+3. **Installer sur des dépôts** : lien dans l'UI, choisir les dépôts sur GitHub.
+4. **Brancher** un dépôt : le Hub crée une clé d'API limitée à ce projet, pose le secret `RELEASE_HUB_KEY` et les variables `RELEASE_HUB_URL` / `RELEASE_HUB_PROJECT`, puis ouvre une PR `release-hub/annonce` ajoutant `.github/workflows/release-hub.yml` (annonce sur `release: published`). Le Hub ne fusionne jamais la PR.
+5. **Abonnement** : dans la page du serveur Discord, ajouter un abonnement au projet indiqué.
+
+**Débrancher** révoque la clé du dépôt ; **Supprimer la liaison** révoque toutes les clés (l'app reste à supprimer dans les réglages GitHub).
+
 ## Déploiement sur le Pi 5
 
 Une fois sur le Pi :

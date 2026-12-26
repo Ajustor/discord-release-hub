@@ -18,6 +18,8 @@
 #                       sans cette option, un accès local ouvert auparavant est refermé
 #   --https-port PORT   port HTTPS du tailnet pour l'UI (défaut : 443 ; ex. 8443 si 443 est déjà pris)
 #   --no-serve          ne pas configurer `tailscale serve`
+#   --public-webhook    publie sur Internet (Tailscale Funnel, port 10000) le SEUL chemin /api/webhooks,
+#                       pour que les CI GitHub envoient sans rejoindre le tailnet (connecteur GitHub)
 #
 # Idempotent : relancer le script ne régénère ni la clé ni le .env existants.
 set -euo pipefail
@@ -31,6 +33,7 @@ PUBLIC_URL_OVERRIDE=''
 SERVE=true
 HTTPS_PORT=443
 LAN=false
+PUBLIC_WEBHOOK=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) REPO=$2; shift 2 ;;
@@ -42,6 +45,7 @@ while [ $# -gt 0 ]; do
     --no-serve) SERVE=false; shift ;;
     --https-port) HTTPS_PORT=$2; shift 2 ;;
     --lan) LAN=true; shift ;;
+    --public-webhook) PUBLIC_WEBHOOK=true; shift ;;
     -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Option inconnue : $1" >&2; exit 2 ;;
   esac
@@ -163,6 +167,20 @@ else
   set_env WEB_LAN_BIND 127.0.0.1
   set_env WEB_LAN_PORT 8081
   set_env EXTRA_URLS ''
+fi
+# Lien public d'ingestion (Funnel) : uniquement /api/webhooks, l'UI reste sur le tailnet.
+if $PUBLIC_WEBHOOK; then
+  if [ -z "$PI_DNS" ]; then
+    warn "MagicDNS indisponible : --public-webhook ignoré"
+  elif timeout 30 sudo tailscale funnel --bg --https=10000 --set-path=/api/webhooks "http://127.0.0.1:$WEB_PORT/api/webhooks"; then
+    set_env WEBHOOK_PUBLIC_URL "https://$PI_DNS:10000"
+    ok "lien public d'ingestion : https://$PI_DNS:10000/api/webhooks/ingest (seul chemin exposé)"
+  else
+    warn "tailscale funnel a échoué : autoriser Funnel pour ce Pi dans la console (Access controls), puis relancer :"
+    echo '     "nodeAttrs": [{ "target": ["'"$PI_HOST"'"], "attr": ["funnel"] }]'
+  fi
+elif tailscale funnel status 2>/dev/null | grep -q ':10000'; then
+  warn "un Funnel est actif sur le port 10000 (non retiré) ; pour le couper : sudo tailscale funnel --https=10000 off"
 fi
 ok "redirects OAuth2 à déclarer dans le portail Discord :"
 for r in $REDIRECTS; do echo "     $r"; done
