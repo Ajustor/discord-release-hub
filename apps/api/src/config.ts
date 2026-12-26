@@ -16,6 +16,8 @@ export interface Config {
   port: number
   /** URL publique de l'UI (utilisée pour /config et la redirection OAuth2). */
   publicUrl: string
+  /** Autres adresses de l'UI (ex. accès réseau local), acceptées pour la connexion Discord. */
+  extraUrls: string[]
   dataDir: string
   sqlitePath: string
   artifactsDir: string
@@ -42,6 +44,10 @@ export const loadConfig = (): Config => {
   return {
     port: int('PORT', 3001),
     publicUrl: env('PUBLIC_URL', 'http://localhost:3000').replace(/\/$/, ''),
+    extraUrls: env('EXTRA_URLS', '')
+      .split(',')
+      .map((u) => u.trim().replace(/\/$/, ''))
+      .filter(Boolean),
     dataDir,
     sqlitePath: env('SQLITE_PATH', `${dataDir}/sqlite/hub.db`),
     artifactsDir: env('ARTIFACTS_DIR', `${dataDir}/artifacts`),

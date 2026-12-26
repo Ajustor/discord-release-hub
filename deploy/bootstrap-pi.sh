@@ -14,6 +14,8 @@
 #   --no-push           ne pas appeler `gh`, même s'il est disponible
 #   --yes               aucune question : garde le .env existant / les valeurs par défaut
 #   --public-url URL    force PUBLIC_URL (défaut : https://<pi>.<tailnet>.ts.net via `tailscale serve`)
+#   --lan               rend aussi l'UI accessible depuis le réseau local (http://<ip-locale>:8080) ;
+#                       sans cette option, un accès local ouvert auparavant est refermé
 #   --https-port PORT   port HTTPS du tailnet pour l'UI (défaut : 443 ; ex. 8443 si 443 est déjà pris)
 #   --no-serve          ne pas configurer `tailscale serve`
 #
@@ -28,6 +30,7 @@ ASSUME_YES=false
 PUBLIC_URL_OVERRIDE=''
 SERVE=true
 HTTPS_PORT=443
+LAN=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) REPO=$2; shift 2 ;;
@@ -38,7 +41,8 @@ while [ $# -gt 0 ]; do
     --public-url) PUBLIC_URL_OVERRIDE=${2%/}; shift 2 ;;
     --no-serve) SERVE=false; shift ;;
     --https-port) HTTPS_PORT=$2; shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --lan) LAN=true; shift ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Option inconnue : $1" >&2; exit 2 ;;
   esac
 done
@@ -140,7 +144,28 @@ set_env PUBLIC_URL "$PUBLIC_URL"
 # si on n'utilise pas `tailscale serve`.
 case "$PUBLIC_URL" in http://*) set_env WEB_BIND "$PI_HOST" ;; esac
 ok "PUBLIC_URL=$PUBLIC_URL"
-ok "redirect OAuth2 à déclarer dans le portail Discord : $PUBLIC_URL/api/auth/callback"
+REDIRECTS="$PUBLIC_URL/api/auth/callback"
+if $LAN; then
+  # Adresse locale du Pi : celle de l'interface qui porte la route par défaut.
+  # (À réserver dans le DHCP de la box : si elle change, le conteneur web ne démarre plus.)
+  LAN_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')
+  if [ -n "$LAN_IP" ]; then
+    set_env WEB_LAN_BIND "$LAN_IP"
+    set_env WEB_LAN_PORT "$WEB_PORT"
+    set_env EXTRA_URLS "http://$LAN_IP:$WEB_PORT"
+    REDIRECTS="$REDIRECTS http://$LAN_IP:$WEB_PORT/api/auth/callback"
+    ok "réseau local : http://$LAN_IP:$WEB_PORT (HTTP en clair, sessions limitées à 12 h)"
+  else
+    warn "adresse locale introuvable : --lan ignoré"
+  fi
+else
+  # Sans --lan : on referme explicitement un accès local ouvert lors d'un précédent lancement.
+  set_env WEB_LAN_BIND 127.0.0.1
+  set_env WEB_LAN_PORT 8081
+  set_env EXTRA_URLS ''
+fi
+ok "redirects OAuth2 à déclarer dans le portail Discord :"
+for r in $REDIRECTS; do echo "     $r"; done
 
 # ── 4. Clé SSH de déploiement ────────────────────────────────────────────────
 bold "4. Clé SSH de déploiement"

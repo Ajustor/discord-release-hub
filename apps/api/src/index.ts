@@ -38,7 +38,6 @@ const oauth =
     ? createDiscordOAuth({
         clientId: config.discord.clientId,
         clientSecret: config.discord.clientSecret,
-        redirectUri: `${config.publicUrl}/api/auth/callback`,
       })
     : null
 if (!oauth) console.warn('[auth] OAuth2 Discord non configuré : l’interface d’administration est inaccessible.')
