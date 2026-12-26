@@ -14,6 +14,7 @@
 #   --no-push           ne pas appeler `gh`, même s'il est disponible
 #   --yes               aucune question : garde le .env existant / les valeurs par défaut
 #   --public-url URL    force PUBLIC_URL (défaut : https://<pi>.<tailnet>.ts.net via `tailscale serve`)
+#   --https-port PORT   port HTTPS du tailnet pour l'UI (défaut : 443 ; ex. 8443 si 443 est déjà pris)
 #   --no-serve          ne pas configurer `tailscale serve`
 #
 # Idempotent : relancer le script ne régénère ni la clé ni le .env existants.
@@ -26,6 +27,7 @@ REF=main
 ASSUME_YES=false
 PUBLIC_URL_OVERRIDE=''
 SERVE=true
+HTTPS_PORT=443
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) REPO=$2; shift 2 ;;
@@ -35,7 +37,8 @@ while [ $# -gt 0 ]; do
     --yes) ASSUME_YES=true; shift ;;
     --public-url) PUBLIC_URL_OVERRIDE=${2%/}; shift 2 ;;
     --no-serve) SERVE=false; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    --https-port) HTTPS_PORT=$2; shift 2 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "Option inconnue : $1" >&2; exit 2 ;;
   esac
 done
@@ -116,11 +119,13 @@ if [ -n "$PUBLIC_URL_OVERRIDE" ]; then
   PUBLIC_URL=$PUBLIC_URL_OVERRIDE
 elif [ -n "$PI_DNS" ]; then
   PUBLIC_URL="https://$PI_DNS"
+  [ "$HTTPS_PORT" = 443 ] || PUBLIC_URL="$PUBLIC_URL:$HTTPS_PORT"
   if $SERVE; then
     # `tailscale serve` (et non funnel) : HTTPS avec certificat Tailscale, visible du tailnet seulement.
-    if tailscale serve status 2>/dev/null | grep -q "127.0.0.1:$WEB_PORT"; then
-      ok "tailscale serve déjà en place"
-    elif timeout 30 sudo tailscale serve --bg --https=443 "http://127.0.0.1:$WEB_PORT"; then
+    # Port dédié : ne touche pas à ce qui est déjà servi sur 443 (Pi-hole, etc.).
+    if tailscale serve status 2>/dev/null | grep -qF "$PUBLIC_URL"; then
+      ok "tailscale serve déjà en place sur $PUBLIC_URL"
+    elif timeout 30 sudo tailscale serve --bg --https="$HTTPS_PORT" "http://127.0.0.1:$WEB_PORT"; then
       ok "tailscale serve : $PUBLIC_URL → 127.0.0.1:$WEB_PORT"
     else
       warn "tailscale serve a échoué : activer MagicDNS et « HTTPS Certificates » (console → DNS), puis relancer"
