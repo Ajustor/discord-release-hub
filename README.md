@@ -1,0 +1,103 @@
+# Discord Release & Screenshot Hub
+
+Système auto-hébergé (Raspberry Pi 5, `linux/arm64`) :
+
+- **`apps/api`** — Elysia + Bun + SQLite. Reçoit les webhooks CI/CD, stocke les captures, gère la configuration par serveur, porte le **bot Discord** (discord.js) et l'authentification **OAuth2 Discord**.
+- **`apps/web`** — [speedster-js](https://ajustor.github.io/speedster-js/) : administration des abonnements (à chaud, sans redémarrage) et galerie des captures.
+- **`deploy/`** — `docker-compose.yml` ARM64 (nginx en entrée unique, volumes persistants, Cloudflare Tunnel optionnel).
+- **`.github/workflows/deploy.yml`** — tests → images `linux/arm64` sur GHCR → déploiement SSH sur le Pi → vérification `/health`.
+
+```
+          CI/CD ──POST /api/webhooks/ingest (x-api-key)──┐
+                                                         ▼
+ navigateur ──► tunnel/TLS ──► web (nginx :80) ──/api──► api (Elysia :3001) ──► Discord
+                               └─ statique speedster     ├─ SQLite   /data/sqlite
+                                                         └─ fichiers /data/artifacts
+```
+
+## Démarrage local
+
+```bash
+bun run install:all
+cp deploy/.env.example apps/api/.env      # renseigner DISCORD_* et PUBLIC_URL=http://localhost:3000
+bun run dev:api                           # :3001
+bun run dev:web                           # :3000, relaie /api vers :3001
+bun run --cwd apps/api apikey create ci   # clé d'ingestion (affichée une seule fois)
+bun run test
+```
+
+Sans `DISCORD_TOKEN`, l'API démarre quand même : les webhooks sont stockés mais pas diffusés.
+
+## Application Discord
+
+1. <https://discord.com/developers/applications> → *New Application*.
+2. **Bot** : copier le token → `DISCORD_TOKEN`. Aucun intent privilégié n'est requis.
+3. **OAuth2** : copier *Client ID* / *Client Secret* → `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`, et ajouter le redirect `${PUBLIC_URL}/api/auth/callback`.
+4. Inviter le bot : le lien est proposé dans l'UI pour chaque serveur où il est absent (permissions : voir/envoyer, liens intégrés, fichiers, mentionner les rôles).
+
+Commandes slash : `/latest project:<slug>` (avec autocomplétion) et `/config` (lien vers l'UI, réservé à « Gérer le serveur »). `DISCORD_DEV_GUILD_ID` les enregistre instantanément sur un serveur de test ; sinon l'enregistrement global peut prendre jusqu'à une heure.
+
+## API
+
+| Méthode | Route | Auth | Rôle |
+| --- | --- | --- | --- |
+| `POST` | `/api/webhooks/ingest` | `x-api-key` | Ingestion multipart (voir ci-dessous) |
+| `GET` | `/api/guilds` | session | Serveurs administrables + présence du bot |
+| `GET` | `/api/guilds/:id` | session + `MANAGE_GUILD` | Salons et rôles disponibles |
+| `GET`/`PUT` | `/api/guilds/:id/subscriptions` | session + `MANAGE_GUILD` | Lecture / remplacement des abonnements |
+| `GET` | `/api/artifacts?project_slug&kind&version&page&page_size` | public¹ | Galerie paginée |
+| `GET` | `/api/artifacts/:id/download[?download=true]` | public¹ | Fichier, `Content-Type` d'origine |
+| `GET` | `/api/projects` | public¹ | Projets connus |
+| `GET` | `/api/auth/login` · `/callback` · `/me` · `POST /logout` | — | OAuth2 Discord |
+| `GET` | `/health` | — | `200` si la base répond (`discord: true/false` en info) |
+
+¹ `GALLERY_PUBLIC=false` pour exiger une session.
+
+### Ingestion depuis la CI
+
+```bash
+curl -fsS https://hub.example.com/api/webhooks/ingest \
+  -H "x-api-key: $HUB_API_KEY" \
+  -F project_slug=mon-mod -F kind=screenshot -F version=1.4.0 \
+  -F commit_sha=$GITHUB_SHA -F title="Nightly" -F changelog="$(git log -1 --pretty=%B)" \
+  -F 'files[]=@shots/menu.png' -F 'files[]=@shots/ingame.png'
+```
+
+- `kind` : `release` | `screenshot` | `alert`. `files[]` (ou `files`) : png, jpeg, webp, gif, avif.
+- Au-delà de `COMPRESS_THRESHOLD_BYTES` (8 Mio par défaut), l'image est convertie en `.webp` (qualité dégressive) pour tenir sous la limite d'upload Discord. Les GIF sont laissés tels quels.
+- Une `release` avec `changelog` crée aussi un artefact `release_note` (Markdown).
+- Plus de 10 captures : l'envoi est découpé en plusieurs messages, la mention n'est faite qu'une fois.
+- Réponse `201` : `{ artifacts: [...], dispatch: { delivered, failed } }`.
+
+Gestion des clés : `bun run apikey create <nom> | list | revoke <id>` (en prod : `docker compose exec api bun run apikey …`).
+
+### Abonnements
+
+Un abonnement = (`project_slug`, `event_type`) → `channel_id`, avec `ping_role_id` optionnel. `project_slug = "*"` suit tous les projets. `template_json` personnalise l'embed : `{"title": "…", "description": "…", "content": "…", "color": 16711680}` avec les variables `{project}`, `{version}`, `{title}`, `{changelog}`, `{commit}`.
+
+Les abonnements actifs sont mis en cache mémoire ; chaque `PUT` invalide ce cache, donc **le webhook suivant utilise la nouvelle configuration sans redémarrage**.
+
+## Déploiement sur le Pi 5
+
+Une fois sur le Pi :
+
+```bash
+mkdir -p ~/release-hub && cd ~/release-hub
+# déposer deploy/.env.example sous le nom .env et le remplir (IMAGE_PREFIX=ghcr.io/<owner>/<repo>)
+mkdir -p data/sqlite data/artifacts   # appartenant à l'uid 1000
+```
+
+Secrets GitHub (environnement `production`) : `PI_HOST`, `PI_USER`, `PI_SSH_KEY`, `DEPLOY_PATH` (ex. `/home/pi/release-hub`), `PI_PORT` optionnel.
+
+À chaque `push` sur `main` : tests API + check/build web → images `linux/arm64` poussées sur GHCR (`:<sha>` et `:latest`) → copie du compose, `docker compose pull && up -d` avec le tag du commit épinglé dans `.env` → **échec du job si `/health` ne répond pas 200 en 2 minutes** (logs affichés).
+
+### Exposition réseau
+
+Le conteneur web n'écoute que sur `127.0.0.1:8080` et l'API n'a aucun port publié. Pour exposer :
+
+- **Cloudflare Tunnel** : `TUNNEL_TOKEN` dans `.env`, `docker compose --profile tunnel up -d`, et dans le dashboard faire pointer le hostname vers `http://web:80`. Pour n'exposer que les webhooks et l'UI, ajouter une règle Cloudflare Access sur `/` en laissant `/api/webhooks/*` et `/api/auth/*` publics.
+- **Reverse proxy TLS** (Caddy/Traefik/nginx du Pi) vers `127.0.0.1:8080`.
+
+### Sauvegarde
+
+Tout l'état est dans `DATA_ROOT` (`sqlite/hub.db` + `artifacts/`). `sqlite3 data/sqlite/hub.db ".backup hub.bak"` fonctionne à chaud (WAL).

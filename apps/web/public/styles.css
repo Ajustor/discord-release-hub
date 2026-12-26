@@ -1,0 +1,108 @@
+/* Thème et remise à zéro. Le style propre à un composant, lui, vit dans son
+   propre fichier `.spd` : il y est mis en portée automatiquement. */
+
+:root {
+  /* Les deux thèmes sont annoncés : le navigateur peint alors ses propres
+     surfaces — barres de défilement, champs — dans le bon sens. */
+  color-scheme: light dark;
+
+  --marque: #f59e0b;
+  /* La marque très diluée : un fond de pastille, jamais du texte. */
+  --marque-douce: #fef3c7;
+  /* Le ton de la marque là où il porte du texte, et la couleur qui se lit
+     dessus. Deux variables plutôt qu’une : un ambre lisible sur fond clair est
+     trop sombre sur fond sombre, et le texte du bouton doit suivre. */
+  --marque-forte: #b45309;
+  --sur-marque: #ffffff;
+  --fond: #ffffff;
+  --fond-doux: #f7f8fa;
+  --bordure: #e3e6ec;
+  --texte: #16181d;
+  --texte-doux: #5c6270;
+
+  --rayon: 0.75rem;
+  --ombre: 0 1px 2px rgb(16 24 40 / 6%), 0 10px 30px rgb(16 24 40 / 6%);
+  /* La largeur du texte, et donc celle du corps de l'application. */
+  --largeur: 64rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --marque-douce: rgb(245 158 11 / 14%);
+    --marque-forte: #fbbf24;
+    --sur-marque: #1a1205;
+    --fond: #0d0f14;
+    --fond-doux: #151922;
+    --bordure: #262b36;
+    --texte: #e9ebef;
+    --texte-doux: #9aa1ad;
+    --ombre: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px rgb(0 0 0 / 30%);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  /* La pile système : aucune police à télécharger, donc aucun texte invisible
+     le temps du chargement — ce qu'un audit compte comme un défaut. */
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.6;
+  color: var(--texte);
+  background: var(--fond);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Le point de montage porte la colonne : en-tête, corps, pied. Le pied reste
+   en bas d'une page courte sans être collé à la fenêtre. */
+#app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+code {
+  font-family: ui-monospace, "SFMono-Regular", "Cascadia Code", monospace;
+  font-size: 0.875em;
+}
+
+/* Un anneau visible, et seulement au clavier : le retirer est l'erreur
+   d'accessibilité la plus commune, et la plus facile à éviter. */
+:focus-visible {
+  outline: 2px solid var(--marque);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+/* Respecte le réglage du système : une animation peut réellement rendre
+   quelqu’un malade, et ce réglage est la façon dont il le dit. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

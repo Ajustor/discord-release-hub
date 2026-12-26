@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Discord Release & Screenshot Hub — administration et galerie." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23f59e0b' d='M7 2v11h3v9l7-12h-4l4-8z'/></svg>" />
+
+    <!-- La feuille globale est un vrai fichier de `public/`, et non un import
+         du bundle : elle est ainsi appliquée avant que le premier script ne
+         soit évalué. Passée par l’empaqueteur, la page s’afficherait nue le
+         temps du téléchargement de `main.js`. -->
+    <link rel="stylesheet" href="/styles.css" />
+
+    <!-- La couleur de l'interface du navigateur sur mobile, dans les deux
+         thèmes : sans elle, la barre d’adresse reste blanche au-dessus d’une
+         page sombre. -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0f14" />
+    <title>Release Hub</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

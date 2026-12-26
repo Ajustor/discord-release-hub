@@ -1,0 +1,53 @@
+# Discord Release & Screenshot Hub — déploiement Raspberry Pi 5 (linux/arm64).
+#   cp .env.example .env && $EDITOR .env
+#   docker compose pull && docker compose up -d
+#   docker compose --profile tunnel up -d   # avec Cloudflare Tunnel
+name: release-hub
+
+services:
+  api:
+    image: ${IMAGE_PREFIX:-ghcr.io/owner/discord-release-hub}-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      SQLITE_PATH: /data/sqlite/hub.db
+      ARTIFACTS_DIR: /data/artifacts
+    volumes:
+      # Persistance hors conteneur (créés au premier lancement, uid 1000 = utilisateur bun).
+      - ${DATA_ROOT:-./data}/sqlite:/data/sqlite
+      - ${DATA_ROOT:-./data}/artifacts:/data/artifacts
+    # Aucun port publié : l'API n'est joignable que via le conteneur web.
+    expose: ["3001"]
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  web:
+    image: ${IMAGE_PREFIX:-ghcr.io/owner/discord-release-hub}-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    # Lié à la boucle locale : exposé au monde par le reverse proxy TLS ou le tunnel,
+    # jamais en port brut.
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
+    logging: *logging
+
+  # Optionnel : `docker compose --profile tunnel up -d` (TUNNEL_TOKEN dans .env).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [web]
+    logging: *logging

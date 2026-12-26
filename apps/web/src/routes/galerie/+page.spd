@@ -1,0 +1,266 @@
+<script lang="ts">
+  import { effect } from '@ajustor/speedster'
+  import { useRouter } from '@ajustor/speedster/router'
+  import { api, ErreurApi, urlConnexion, type Artefact } from '../../lib/api.ts'
+
+  const TAILLE_PAGE = 24
+  const router = useRouter()
+
+  let projets: string[] = []
+  let elements: Artefact[] = []
+  let total = 0
+  let erreur = ''
+  let charge = false
+
+  // Les filtres vivent dans l'URL : un lien depuis un embed Discord
+  // (/galerie?project=x&version=y) ouvre directement la bonne sélection.
+  const filtres = () => new URLSearchParams(router.location().search)
+  const page = () => Math.max(1, Number(filtres().get('page') ?? '1') || 1)
+  const pages = () => Math.max(1, Math.ceil(total / TAILLE_PAGE))
+
+  const allerA = (changements: Record<string, string | null>) => {
+    const suivant = filtres()
+    for (const [cle, valeur] of Object.entries(changements)) {
+      if (valeur) suivant.set(cle, valeur)
+      else suivant.delete(cle)
+    }
+    const qs = suivant.toString()
+    router.navigate(`/galerie${qs ? `?${qs}` : ''}`, { replace: true })
+  }
+
+  let controleur: AbortController | null = null
+
+  const charger = async (recherche: string) => {
+    controleur?.abort()
+    const courant = new AbortController()
+    controleur = courant
+    const source = new URLSearchParams(recherche)
+    const requete = new URLSearchParams({ page_size: String(TAILLE_PAGE), page: source.get('page') ?? '1' })
+    for (const [depuis, vers] of [['project', 'project_slug'], ['version', 'version'], ['kind', 'kind']] as const) {
+      const valeur = source.get(depuis)
+      if (valeur) requete.set(vers, valeur)
+    }
+    try {
+      const resultat = await api.artefacts(requete, courant.signal)
+      elements = resultat.items
+      total = resultat.total
+      erreur = ''
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return
+      if (e instanceof ErreurApi && e.status === 401) {
+        location.href = urlConnexion(`/galerie${recherche}`)
+        return
+      }
+      erreur = e instanceof Error ? e.message : String(e)
+    } finally {
+      charge = true
+    }
+  }
+
+  effect(() => {
+    void charger(router.location().search)
+  })
+
+  void api
+    .projets()
+    .then((liste) => {
+      projets = liste
+    })
+    .catch(() => {})
+
+  const soumettre = (evenement: SubmitEvent) => {
+    const donnees = new FormData(evenement.currentTarget as HTMLFormElement)
+    allerA({
+      project: String(donnees.get('project') ?? ''),
+      version: String(donnees.get('version') ?? '').trim(),
+      kind: String(donnees.get('kind') ?? ''),
+      page: null,
+    })
+  }
+
+  const taille = (octets: number): string =>
+    octets < 1024 * 1024 ? `${(octets / 1024).toFixed(0)} Kio` : `${(octets / 1024 / 1024).toFixed(1)} Mio`
+
+  const date = (iso: string): string => new Date(`${iso.replace(' ', 'T')}Z`).toLocaleString('fr-FR')
+</script>
+
+<h1>{t.galerie.titre}</h1>
+
+<form class="filtres" on:submit|preventDefault={soumettre}>
+  <label>
+    <span>{t.galerie.projet}</span>
+    <select name="project">
+      <option value="" selected={!filtres().get('project')}>{t.galerie.tous}</option>
+      {#each projets as projet (projet)}
+        <option value={projet} selected={projet === filtres().get('project')}>{projet}</option>
+      {/each}
+    </select>
+  </label>
+  <label>
+    <span>{t.galerie.version}</span>
+    <input type="text" name="version" value={filtres().get('version') ?? ''} placeholder="1.2.0" />
+  </label>
+  <label>
+    <span>{t.galerie.nature}</span>
+    <select name="kind">
+      <option value="" selected={!filtres().get('kind')}>{t.galerie.tous}</option>
+      <option value="screenshot" selected={filtres().get('kind') === 'screenshot'}>{t.galerie.captures}</option>
+      <option value="release_note" selected={filtres().get('kind') === 'release_note'}>{t.galerie.notes}</option>
+    </select>
+  </label>
+  <button type="submit">{t.galerie.filtrer}</button>
+</form>
+
+<p class="total" role="status" aria-live="polite">{charge ? t.galerie.total({ n: total }) : t.app.chargement}</p>
+
+{#if erreur}
+  <p class="erreur" role="alert">{t.app.erreur({ message: erreur })}</p>
+{:else if charge && elements.length === 0}
+  <p>{t.galerie.vide}</p>
+{:else}
+  <ul class="grille">
+    {#each elements as element (element.id)}
+      <li>
+        {#if element.kind === 'screenshot'}
+          <a href={element.download_url} target="_blank" rel="noopener" class="vignette">
+            <img
+              src={element.download_url}
+              alt={t.galerie.alt({ projet: element.project_slug, version: element.version })}
+              loading="lazy"
+            />
+          </a>
+        {:else}
+          <a href={element.download_url} target="_blank" rel="noopener" class="vignette note">📝 {t.galerie.note}</a>
+        {/if}
+        <div class="meta">
+          <strong>{element.title ?? element.project_slug}</strong>
+          <span><code>{element.project_slug}</code> · <code>{element.version}</code></span>
+          <span>{date(element.created_at)} · {taille(element.size_bytes)}</span>
+          <a href="{element.download_url}?download=true" download>{t.galerie.telecharger}</a>
+        </div>
+      </li>
+    {/each}
+  </ul>
+
+  {#if pages() > 1}
+    <nav class="pagination" aria-label={t.galerie.page({ page: page(), pages: pages() })}>
+      <button type="button" disabled={page() <= 1} on:click={() => allerA({ page: String(page() - 1) })}>
+        ← {t.galerie.precedente}
+      </button>
+      <span>{t.galerie.page({ page: page(), pages: pages() })}</span>
+      <button type="button" disabled={page() >= pages()} on:click={() => allerA({ page: String(page() + 1) })}>
+        {t.galerie.suivante} →
+      </button>
+    </nav>
+  {/if}
+{/if}
+
+<style>
+  h1 {
+    margin-bottom: 1rem;
+    font-size: 1.75rem;
+  }
+
+  .filtres {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: end;
+    margin-bottom: 1rem;
+  }
+
+  label {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.875rem;
+    color: var(--texte-doux);
+  }
+
+  input,
+  select,
+  button {
+    font: inherit;
+    min-height: 2.25rem;
+    padding: 0.375rem 0.625rem;
+    color: var(--texte);
+    background: var(--fond);
+    border: 1px solid var(--bordure);
+    border-radius: var(--rayon);
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:hover:not(:disabled) {
+    border-color: var(--marque);
+  }
+
+  button:disabled {
+    opacity: 0.5;
+  }
+
+  .total {
+    margin-bottom: 1rem;
+    color: var(--texte-doux);
+    font-size: 0.875rem;
+  }
+
+  .grille {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .grille li {
+    overflow: hidden;
+    background: var(--fond-doux);
+    border: 1px solid var(--bordure);
+    border-radius: var(--rayon);
+  }
+
+  .vignette {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    background: var(--fond);
+    text-decoration: none;
+  }
+
+  .vignette img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .note {
+    font-weight: 600;
+  }
+
+  .meta {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.75rem 0.875rem;
+    font-size: 0.875rem;
+    color: var(--texte-doux);
+  }
+
+  .meta strong {
+    color: var(--texte);
+  }
+
+  .pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 1.5rem;
+  }
+
+  .erreur {
+    color: #dc2626;
+  }
+</style>

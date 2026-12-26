@@ -1,0 +1,37 @@
+{
+  "compilerOptions": {
+    // --- Cible et modules ---
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+
+    // --- Rigueur : le même jeu que le service de langage, pour que
+    // l'éditeur et le build ne puissent pas être en désaccord ---
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+
+    // --- Bun empaquette, tsc ne fait que vérifier ---
+    "noEmit": true,
+    "skipLibCheck": true,
+
+    // `.../spd` fait accepter `import App from './App.spd'` ; il ne vérifie
+    // rien, le typage exact des propriétés vient de `speedster check`.
+    // `bun` vient de @types/bun, déclaré en dépendance de développement.
+    "types": ["@ajustor/speedster/spd", "bun"],
+
+    // Cible du catalogue de messages, produit par `bun run i18n`. Déclaré
+    // d'avance : c'est l'alias que le compilateur cherche par défaut, et
+    // l'ajouter après coup est l'oubli classique de la mise en place i18n.
+    // Traductions et catalogue compilé partagent `src/lang` : un seul dossier
+    // à connaître, et les fichiers générés y portent leur propre en-tête.
+    "paths": { "$messages": ["./src/lang/index.ts"] }
+  },
+  "include": ["src/**/*.ts", "src/**/*.spd"]
+}
