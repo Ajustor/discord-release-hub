@@ -27,6 +27,9 @@
   <nav aria-label="Navigation principale">
     <a href="/" aria-current={router.location().path === '/' || ici('/serveurs') ? 'page' : null}>{t.app.serveurs}</a>
     <a href="/galerie" aria-current={ici('/galerie')}>{t.app.galerie}</a>
+    {#if utilisateur()?.is_admin}
+      <a href="/github" aria-current={ici('/github')}>{t.app.github}</a>
+    {/if}
   </nav>
 
   <span class="chargement" role="status" aria-live="polite" hidden={router.navigating() === null}>

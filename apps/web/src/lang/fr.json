@@ -7,7 +7,8 @@
     "connexion": "Se connecter avec Discord",
     "deconnexion": "Déconnexion",
     "pied": "Discord Release & Screenshot Hub — construit avec speedster-js",
-    "erreur": "Erreur : {message}"
+    "erreur": "Erreur : {message}",
+    "github": "GitHub"
   },
   "accueil": {
     "titre": "Vos serveurs Discord",
@@ -59,5 +60,32 @@
     "suivante": "Page suivante",
     "page": "Page {page} sur {pages}",
     "alt": "Capture {projet} {version}"
+  },
+  "github": {
+    "titre": "Connecteur GitHub",
+    "intro": "Branchez un dépôt en un clic : Release Hub y pose la clé d'API et l'adresse d'envoi, puis ouvre une pull request avec le workflow qui annonce chaque release publiée.",
+    "reserve": "Cette page est réservée à l'administrateur de l'instance (propriétaire de l'application Discord).",
+    "sansLien": "Lien public non configuré : relancez bootstrap-pi.sh --public-webhook sur le Pi, puis redémarrez l'API. Le branchement est désactivé en attendant.",
+    "lienPublic": "Adresse d'envoi publique : {url}",
+    "nonConfigure": "Aucune app GitHub n'est encore liée. Release Hub va en créer une sur votre compte GitHub : il vous suffira de valider sur GitHub.",
+    "creer": "Créer l'app GitHub",
+    "installer": "Installer sur des dépôts",
+    "reglages": "Réglages de l'app sur GitHub",
+    "depots": "Dépôts accessibles",
+    "aucunDepot": "Aucun dépôt : installez l'app GitHub sur au moins un dépôt.",
+    "depot": "Dépôt",
+    "projet": "Projet",
+    "etat": "État",
+    "branche": "Branché",
+    "nonBranche": "Non branché",
+    "voirPr": "Voir la PR",
+    "brancher": "Brancher",
+    "rebrancher": "Rebrancher",
+    "debrancher": "Débrancher",
+    "confirmerDebrancher": "Débrancher ce dépôt ? Sa clé d'API sera révoquée : le workflow restant dans le dépôt échouera.",
+    "succes": "Pull request ouverte. Fusionnez-la, puis créez l'abonnement au projet « {projet} » depuis la page de votre serveur.",
+    "supprimer": "Supprimer la liaison",
+    "confirmerSupprimer": "Supprimer la liaison avec l'app GitHub ? Toutes les clés des dépôts branchés seront révoquées. L'app reste à supprimer dans vos réglages GitHub.",
+    "slugInvalide": "Nom de projet : minuscules, chiffres, « . », « _ » ou « - », 64 caractères au plus."
   }
 }

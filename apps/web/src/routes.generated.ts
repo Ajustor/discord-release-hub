@@ -13,6 +13,7 @@ import Gabarit_layout from './routes/+layout.spd'
 
 export const routes = defineRoutes([
   { pattern: '/serveurs/[id]', layouts: [Gabarit_layout], page: lazy(() => import('./routes/serveurs/[id]/+page.spd')) },
+  { pattern: '/github', layouts: [Gabarit_layout], page: lazy(() => import('./routes/github/+page.spd')) },
   { pattern: '/galerie', layouts: [Gabarit_layout], page: lazy(() => import('./routes/galerie/+page.spd')) },
   { pattern: '/', layouts: [Gabarit_layout], page: lazy(() => import('./routes/+page.spd')) },
 ])

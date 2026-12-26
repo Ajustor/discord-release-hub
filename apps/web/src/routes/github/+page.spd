@@ -1,0 +1,299 @@
+<script lang="ts">
+  import { effect } from '@ajustor/speedster'
+  import { api, type DepotGitHub, type EtatGitHub } from '../../lib/api.ts'
+  import { utilisateur } from '../../lib/session.ts'
+
+  const MOTIF_PROJET = /^[a-z0-9][a-z0-9._-]{0,63}$/
+
+  let etat: EtatGitHub | null = null
+  let depots: DepotGitHub[] = []
+  let slugs: Record<string, string> = {}
+  let enCours = ''
+  let erreur = ''
+  let succes: { projet: string; pr: string } | null = null
+
+  const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+  const slugParDefaut = (depot: DepotGitHub) =>
+    depot.project_slug ?? (depot.full_name.split('/')[1] ?? '').toLowerCase().replace(/[^a-z0-9._-]/g, '-')
+
+  const charger = async () => {
+    erreur = ''
+    try {
+      const lu = await api.github()
+      etat = lu
+      if (lu.configured) {
+        depots = await api.depotsGitHub()
+        slugs = Object.fromEntries(depots.map((d) => [d.full_name, slugs[d.full_name] ?? slugParDefaut(d)]))
+      }
+    } catch (e) {
+      erreur = message(e)
+    }
+  }
+
+  effect(() => {
+    if (utilisateur()?.is_admin) void charger()
+  })
+
+  // GitHub attend un formulaire POST contenant le manifeste : on le construit puis on le soumet.
+  const creerApp = async () => {
+    enCours = 'creation'
+    try {
+      const { action, manifest } = await api.manifesteGitHub()
+      const formulaire = document.createElement('form')
+      formulaire.method = 'post'
+      formulaire.action = action
+      const champ = document.createElement('input')
+      champ.type = 'hidden'
+      champ.name = 'manifest'
+      champ.value = manifest
+      formulaire.append(champ)
+      document.body.append(formulaire)
+      formulaire.submit()
+    } catch (e) {
+      erreur = message(e)
+      enCours = ''
+    }
+  }
+
+  const brancher = async (depot: DepotGitHub) => {
+    const projet = slugs[depot.full_name] ?? ''
+    if (!MOTIF_PROJET.test(projet)) {
+      erreur = t.github.slugInvalide
+      return
+    }
+    enCours = depot.full_name
+    erreur = ''
+    succes = null
+    try {
+      const reponse = await api.brancher(depot.full_name, projet)
+      succes = { projet: reponse.project_slug, pr: reponse.pr_url }
+      await charger()
+    } catch (e) {
+      erreur = message(e)
+    } finally {
+      enCours = ''
+    }
+  }
+
+  const debrancher = async (depot: DepotGitHub) => {
+    if (!confirm(t.github.confirmerDebrancher)) return
+    enCours = depot.full_name
+    try {
+      await api.debrancher(depot.full_name)
+      await charger()
+    } catch (e) {
+      erreur = message(e)
+    } finally {
+      enCours = ''
+    }
+  }
+
+  const supprimer = async () => {
+    if (!confirm(t.github.confirmerSupprimer)) return
+    try {
+      await api.supprimerGitHub()
+      depots = []
+      await charger()
+    } catch (e) {
+      erreur = message(e)
+    }
+  }
+
+  const saisir = (depot: DepotGitHub, evenement: Event) => {
+    slugs = { ...slugs, [depot.full_name]: (evenement.currentTarget as HTMLInputElement).value }
+  }
+</script>
+
+<h1>{t.github.titre}</h1>
+<p class="intro">{t.github.intro}</p>
+
+{#if !utilisateur()?.is_admin}
+  <p>{t.github.reserve}</p>
+{:else}
+  {#if erreur}
+    <p role="alert" class="alerte">{t.app.erreur({ message: erreur })}</p>
+  {/if}
+  {#if succes}
+    <p role="status" class="succes">
+      {t.github.succes({ projet: succes.projet })}
+      <a href={succes.pr} target="_blank" rel="noopener">{t.github.voirPr}</a>
+    </p>
+  {/if}
+
+  {#if etat}
+    {#if etat.webhook_url}
+      <p class="doux">{t.github.lienPublic({ url: etat.webhook_url ?? "" })}</p>
+    {:else}
+      <p class="alerte">{t.github.sansLien}</p>
+    {/if}
+
+    {#if !etat.configured}
+      <p>{t.github.nonConfigure}</p>
+      <button type="button" class="principal" disabled={enCours !== ''} on:click={creerApp}>{t.github.creer}</button>
+    {:else}
+      <p class="actions">
+        <a class="principal" href={etat.app?.install_url ?? ''} target="_blank" rel="noopener">{t.github.installer}</a>
+      </p>
+
+      <h2>{t.github.depots}</h2>
+      {#if depots.length === 0}
+        <p>{t.github.aucunDepot}</p>
+      {:else}
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t.github.depot}</th>
+              <th scope="col">{t.github.projet}</th>
+              <th scope="col">{t.github.etat}</th>
+              <th scope="col"><span class="invisible">{t.github.brancher}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each depots as depot (depot.full_name)}
+              <tr>
+                <td>{depot.full_name}</td>
+                <td>
+                  <input
+                    aria-label={`${t.github.projet} — ${depot.full_name}`}
+                    value={slugs[depot.full_name] ?? ''}
+                    on:input={(e) => saisir(depot, e)}
+                  />
+                </td>
+                <td>
+                  {#if depot.linked}
+                    {t.github.branche}
+                    {#if depot.pr_url}
+                      · <a href={depot.pr_url} target="_blank" rel="noopener">{t.github.voirPr}</a>
+                    {/if}
+                  {:else}
+                    <span class="doux">{t.github.nonBranche}</span>
+                  {/if}
+                </td>
+                <td class="boutons">
+                  <button
+                    type="button"
+                    class="principal"
+                    disabled={enCours !== '' || !etat.webhook_url}
+                    on:click={() => brancher(depot)}
+                  >
+                    {depot.linked ? t.github.rebrancher : t.github.brancher}
+                  </button>
+                  {#if depot.linked}
+                    <button type="button" disabled={enCours !== ''} on:click={() => debrancher(depot)}>
+                      {t.github.debrancher}
+                    </button>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+
+      <p class="pied">
+        <a href={etat.app?.settings_url ?? ''} target="_blank" rel="noopener">{t.github.reglages}</a>
+        <button type="button" class="danger" on:click={supprimer}>{t.github.supprimer}</button>
+      </p>
+    {/if}
+  {:else}
+    <p role="status">{t.app.chargement}</p>
+  {/if}
+{/if}
+
+<style>
+  h1 {
+    margin-bottom: 0.5rem;
+    font-size: 1.75rem;
+  }
+
+  h2 {
+    margin: 1.5rem 0 0.75rem;
+    font-size: 1.25rem;
+  }
+
+  .intro {
+    max-width: 42rem;
+    margin-bottom: 1.25rem;
+    color: var(--texte-doux);
+  }
+
+  .doux {
+    color: var(--texte-doux);
+  }
+
+  .alerte,
+  .succes {
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--bordure);
+    border-radius: var(--rayon);
+    background: var(--fond-doux);
+  }
+
+  .alerte {
+    border-color: #c2410c;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: 0.5rem;
+    border-bottom: 1px solid var(--bordure);
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  input {
+    width: 100%;
+    min-height: 2.25rem;
+    padding: 0.25rem 0.5rem;
+  }
+
+  .boutons {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+  }
+
+  .principal {
+    display: inline-block;
+    min-height: 2.25rem;
+    padding: 0.375rem 1rem;
+    color: var(--sur-marque);
+    background: var(--marque-forte);
+    border: 0;
+    border-radius: var(--rayon);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .principal:hover:not(:disabled) {
+    background: var(--marque);
+  }
+
+  button:disabled {
+    opacity: 0.6;
+  }
+
+  .pied {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    margin-top: 2rem;
+  }
+
+  .danger {
+    color: #b91c1c;
+  }
+
+  .invisible {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+</style>
