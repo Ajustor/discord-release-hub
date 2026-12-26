@@ -116,7 +116,8 @@ export const githubRoutes = (ctx: AppContext) => {
         }
 
         revokeLink(repo.full_name)
-        const key = createApiKey(ctx.repo, `github:${repo.full_name}`)
+        // Clé limitée au projet : fuitée depuis ce dépôt, elle ne permet pas de publier pour un autre.
+        const key = createApiKey(ctx.repo, `github:${repo.full_name}`, [`ingest:${body.project_slug}`])
         try {
           const gh = await ctx.github.installationClient(app, repo.installation_id)
           await gh.setSecret(repo.full_name, 'RELEASE_HUB_KEY', key.key)

@@ -175,3 +175,19 @@ test('liste des dépôts avec leur état', async () => {
     { full_name: 'o/r', installation_id: 7, default_branch: 'main', private: false, linked: true, pr_url: 'https://github.com/o/r/pull/1', project_slug: 'r' },
   ])
 })
+
+test('la clé posée dans un dépôt ne publie que pour son projet', async () => {
+  ctx = createTestContext()
+  configurer()
+  await call('POST', '/api/github/connect', { body: { repo: 'o/r', project_slug: 'mon-projet' } })
+  const cle = ctx.github.secrets.RELEASE_HUB_KEY!
+  const envoyer = (projet: string) => {
+    const form = new FormData()
+    for (const [k, v] of Object.entries({ project_slug: projet, kind: 'alert', version: '1', title: 't' })) form.append(k, v)
+    return ctx.app.handle(new Request(`${BASE}/api/webhooks/ingest`, { method: 'POST', headers: { 'x-api-key': cle }, body: form }))
+  }
+  expect((await envoyer('mon-projet')).status).toBe(201)
+  const autre = await envoyer('autre-projet')
+  expect(autre.status).toBe(403)
+  expect(await autre.json()).toMatchObject({ error: 'forbidden_project' })
+})

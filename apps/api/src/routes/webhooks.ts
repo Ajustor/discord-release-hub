@@ -1,7 +1,7 @@
 import { Elysia, t } from 'elysia'
 import type { AppContext } from '../context.ts'
 import type { Artifact } from '../db/repo.ts'
-import { verifyApiKey } from '../services/apikeys.ts'
+import { canIngestProject, verifyApiKey } from '../services/apikeys.ts'
 import { compressIfNeeded, isSupportedImage } from '../services/images.ts'
 import { clientIp, createFailureLimiter } from '../services/ratelimit.ts'
 
@@ -47,7 +47,11 @@ export const webhookRoutes = (ctx: AppContext) => {
     })
     .post(
       '/ingest',
-      async ({ body, set }) => {
+      async ({ body, set, request }) => {
+        if (!canIngestProject(ctx.repo, request.headers.get('x-api-key'), body.project_slug)) {
+          set.status = 403
+          return { error: 'forbidden_project', message: `Cette clé ne peut pas publier pour le projet « ${body.project_slug} ».` }
+        }
         const files = [...(body.files ?? []), ...(body['files[]'] ?? [])]
         const created: Artifact[] = []
         const images: { artifact: Artifact; absolutePath: string }[] = []
