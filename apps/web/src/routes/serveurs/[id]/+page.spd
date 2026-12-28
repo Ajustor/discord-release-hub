@@ -1,7 +1,7 @@
 <script lang="ts">
   import { effect } from '@ajustor/speedster'
   import { useRouter } from '@ajustor/speedster/router'
-  import { api, ErreurApi, urlConnexion, type Abonnement, type EventType, type ServeurDetail } from '../../../lib/api.ts'
+  import { api, ErreurApi, urlConnexion, type Abonnement, type EventType, type FormatMessage, type ServeurDetail } from '../../../lib/api.ts'
 
   interface Ligne extends Abonnement {
     cle: number
@@ -62,6 +62,7 @@
         ping_role_id: null,
         enabled: true,
         template_json: null,
+        format: 'embed',
       },
     ]
   }
@@ -148,6 +149,14 @@
             {#each serveur.roles as role (role.id)}
               <option value={role.id} selected={role.id === ligne.ping_role_id}>@{role.name}</option>
             {/each}
+          </select>
+        </label>
+
+        <label>
+          <span>{t.serveur.format}</span>
+          <select on:change={(e) => modifier(ligne.cle, { format: valeur(e) as FormatMessage })}>
+            <option value="embed" selected={ligne.format === 'embed'}>{t.serveur.formatEmbed}</option>
+            <option value="card" selected={ligne.format === 'card'}>{t.serveur.formatCarte}</option>
           </select>
         </label>
 

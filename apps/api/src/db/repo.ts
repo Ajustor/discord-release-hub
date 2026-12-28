@@ -1,6 +1,8 @@
 import type { Database } from 'bun:sqlite'
 
 export type EventType = 'release' | 'screenshot' | 'alert'
+/** Présentation du message Discord : embed classique ou carte (Components V2). */
+export type MessageFormat = 'embed' | 'card'
 export type ArtifactKind = 'screenshot' | 'release_note'
 
 export interface Guild {
@@ -18,6 +20,7 @@ export interface Subscription {
   ping_role_id: string | null
   enabled: boolean
   template_json: string | null
+  format: MessageFormat
 }
 
 export interface Artifact {
@@ -51,10 +54,11 @@ export interface Session {
   expires_at: string
 }
 
-export type SubscriptionInput = Omit<Subscription, 'id' | 'guild_id' | 'ping_role_id' | 'template_json'> & {
+export type SubscriptionInput = Omit<Subscription, 'id' | 'guild_id' | 'ping_role_id' | 'template_json' | 'format'> & {
   id?: string | undefined
   ping_role_id?: string | null | undefined
   template_json?: string | null | undefined
+  format?: MessageFormat | undefined
 }
 
 type SubscriptionRow = Omit<Subscription, 'enabled'> & { enabled: number }
@@ -116,8 +120,8 @@ export const createRepo = (db: Database) => ({
   /** Remplace atomiquement l'ensemble des abonnements d'un serveur. */
   replaceSubscriptions(guildId: string, subs: SubscriptionInput[]): Subscription[] {
     const insert = db.query(
-      `INSERT INTO subscriptions (id, guild_id, channel_id, project_slug, event_type, ping_role_id, enabled, template_json)
-       VALUES ($id, $guild_id, $channel_id, $project_slug, $event_type, $ping_role_id, $enabled, $template_json)`,
+      `INSERT INTO subscriptions (id, guild_id, channel_id, project_slug, event_type, ping_role_id, enabled, template_json, format)
+       VALUES ($id, $guild_id, $channel_id, $project_slug, $event_type, $ping_role_id, $enabled, $template_json, $format)`,
     )
     db.transaction(() => {
       db.query('DELETE FROM subscriptions WHERE guild_id = ?').run(guildId)
@@ -131,6 +135,7 @@ export const createRepo = (db: Database) => ({
           ping_role_id: sub.ping_role_id ?? null,
           enabled: sub.enabled ? 1 : 0,
           template_json: sub.template_json ?? null,
+          format: sub.format ?? 'embed',
         })
       }
     })()

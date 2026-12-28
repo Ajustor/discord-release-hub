@@ -17,11 +17,24 @@ export interface OutgoingEmbed {
   timestamp: string
 }
 
+/** Carte Discord (Components V2) : un conteneur coloré regroupant texte, captures et bouton. */
+export interface OutgoingCard {
+  color: number
+  /** Blocs de texte Markdown, dans l'ordre d'affichage. */
+  texts: string[]
+  /** Noms des pièces jointes affichées en galerie. */
+  images: string[]
+  meta?: string | undefined
+  link?: { label: string; url: string } | undefined
+}
+
 export interface OutgoingMessage {
   channelId: string
   content?: string | undefined
   allowedRoleIds: string[]
   embeds: OutgoingEmbed[]
+  /** Si présente, le message est envoyé en Components V2 et `embeds` est vide. */
+  card?: OutgoingCard | undefined
   files: OutgoingFile[]
 }
 
@@ -85,6 +98,10 @@ const LABELS: Record<EventType, string> = {
 /** Discord : 10 pièces jointes et 10 embeds max par message, description ≤ 4096. */
 const MAX_FILES_PER_MESSAGE = 10
 const MAX_DESCRIPTION = 4000
+/** Components V2 : 4000 caractères de texte au total par message, URL de bouton ≤ 512. */
+const MAX_CARD_TEXT = 4000
+const MAX_CARD_CONTENT = 1500
+const MAX_BUTTON_URL = 512
 
 export interface Template {
   title?: string
@@ -145,6 +162,36 @@ export const buildMessages = (sub: Subscription, event: IngestEvent, publicUrl: 
   for (let i = 0; i < files.length; i += MAX_FILES_PER_MESSAGE) chunks.push(files.slice(i, i + MAX_FILES_PER_MESSAGE))
   if (chunks.length === 0) chunks.push([])
 
+  const title = truncate(template.title ? fill(template.title, event) : `${LABELS[event.kind]} — ${event.title}`, 256)
+  const color = template.color ?? COLORS[event.kind]
+
+  if (sub.format === 'card') {
+    const intro = truncate(content, MAX_CARD_CONTENT)
+    const heading = `## ${title.replace(/\s+/g, ' ')}`
+    const meta = `-# ${[...fields.map((f) => `${f.name} ${f.value}`), `<t:${Math.floor(Date.now() / 1000)}:f>`].join(' · ')}`
+    // La limite porte sur l'ensemble des textes : le changelog prend ce qui reste.
+    const body = description?.trim()
+      ? truncate(description.trim(), MAX_CARD_TEXT - intro.length - heading.length - meta.length)
+      : ''
+    return chunks.map((chunk, i) => ({
+      channelId: sub.channel_id,
+      content: i === 0 && intro ? intro : undefined,
+      allowedRoleIds: i === 0 && sub.ping_role_id ? [sub.ping_role_id] : [],
+      files: chunk,
+      embeds: [],
+      card: {
+        color,
+        texts: i === 0 ? [heading, body].filter(Boolean) : [],
+        images: chunk.map((f) => f.name),
+        meta: i === 0 ? meta : undefined,
+        link:
+          i === 0 && event.images.length > 0 && galleryUrl.length <= MAX_BUTTON_URL
+            ? { label: 'Voir la galerie', url: galleryUrl }
+            : undefined,
+      },
+    }))
+  }
+
   return chunks.map((chunk, i) => ({
     channelId: sub.channel_id,
     content: i === 0 && content ? content : undefined,
@@ -154,9 +201,9 @@ export const buildMessages = (sub: Subscription, event: IngestEvent, publicUrl: 
       i === 0
         ? [
             {
-              title: truncate(template.title ? fill(template.title, event) : `${LABELS[event.kind]} — ${event.title}`, 256),
+              title,
               description: description ? truncate(description, MAX_DESCRIPTION) : undefined,
-              color: template.color ?? COLORS[event.kind],
+              color,
               url: event.images.length > 0 ? galleryUrl : undefined,
               imageAttachment: chunk[0]?.name,
               fields,

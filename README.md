@@ -75,6 +75,11 @@ Gestion des clés : `bun run apikey create <nom> | list | revoke <id>` (en prod 
 
 Un abonnement = (`project_slug`, `event_type`) → `channel_id`, avec `ping_role_id` optionnel. `project_slug = "*"` suit tous les projets. `template_json` personnalise l'embed : `{"title": "…", "description": "…", "content": "…", "color": 16711680}` avec les variables `{project}`, `{version}`, `{title}`, `{changelog}`, `{commit}`.
 
+`format` choisit la présentation du message :
+
+- `embed` (par défaut) : embed classique, avec la première capture en grand.
+- `card` : carte Discord (Components V2), avec titre, notes de version, galerie de toutes les captures et bouton vers la galerie web. Le même modèle JSON s'applique ; le texte total est limité à 4000 caractères par Discord, le changelog est tronqué au besoin.
+
 Les abonnements actifs sont mis en cache mémoire ; chaque `PUT` invalide ce cache, donc **le webhook suivant utilise la nouvelle configuration sans redémarrage**.
 
 ## Connecteur GitHub

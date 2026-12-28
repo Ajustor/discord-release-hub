@@ -14,6 +14,7 @@ export const SubscriptionBody = t.Object({
   ping_role_id: t.Optional(t.Nullable(Snowflake)),
   enabled: t.Boolean({ default: true }),
   template_json: t.Optional(t.Nullable(t.String({ maxLength: 4000 }))),
+  format: t.Optional(t.Union([t.Literal('embed'), t.Literal('card')])),
 })
 
 export const guildRoutes = (ctx: AppContext) =>

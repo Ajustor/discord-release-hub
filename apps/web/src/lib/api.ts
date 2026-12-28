@@ -1,5 +1,7 @@
 export type EventType = 'release' | 'screenshot' | 'alert'
 
+export type FormatMessage = 'embed' | 'card'
+
 export interface Utilisateur {
   id: string
   username: string
@@ -58,6 +60,7 @@ export interface Abonnement {
   ping_role_id: string | null
   enabled: boolean
   template_json: string | null
+  format: FormatMessage
 }
 
 export interface Artefact {

@@ -38,6 +38,9 @@ export interface Catalogue {
     readonly actif: string
     readonly modele: string
     readonly modeleAide: string
+    readonly format: string
+    readonly formatEmbed: string
+    readonly formatCarte: string
     readonly aucunRole: string
     readonly ajouter: string
     readonly retirer: string

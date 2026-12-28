@@ -1,8 +1,6 @@
 import {
-  AttachmentBuilder,
   ChannelType,
   Client,
-  EmbedBuilder,
   Events,
   GatewayIntentBits,
   OAuth2Scopes,
@@ -16,6 +14,7 @@ import type { Repo } from '../db/repo.ts'
 import type { Notifier, OutgoingMessage } from '../services/dispatcher.ts'
 import type { Storage } from '../services/storage.ts'
 import { registerCommands, handleInteraction } from './commands.ts'
+import { toDiscordPayload } from './payload.ts'
 import type { GuildDirectory } from './types.ts'
 
 const SENDABLE = new Set([ChannelType.GuildText, ChannelType.GuildAnnouncement])
@@ -106,23 +105,7 @@ export const createDiscordBot = (deps: {
     async send(message: OutgoingMessage) {
       const channel = await client.channels.fetch(message.channelId)
       if (!channel || !channel.isSendable()) throw new Error(`Salon ${message.channelId} introuvable ou non textuel`)
-      await channel.send({
-        content: message.content,
-        allowedMentions: { roles: message.allowedRoleIds },
-        files: message.files.map((f) => new AttachmentBuilder(f.path, { name: f.name })),
-        embeds: message.embeds.map((e) => {
-          const embed = new EmbedBuilder()
-            .setTitle(e.title)
-            .setColor(e.color)
-            .setTimestamp(new Date(e.timestamp))
-            .addFields(e.fields)
-          if (e.description) embed.setDescription(e.description)
-          if (e.url) embed.setURL(e.url)
-          if (e.imageAttachment) embed.setImage(`attachment://${e.imageAttachment}`)
-          if (e.footer) embed.setFooter({ text: e.footer })
-          return embed
-        }),
-      })
+      await channel.send(toDiscordPayload(message))
     },
 
     // ── GuildDirectory ──────────────────────────────────────────────────────

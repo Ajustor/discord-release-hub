@@ -117,6 +117,15 @@ export const t: Catalogue = {
     get modeleAide() {
       return active().serveur.modeleAide
     },
+    get format() {
+      return active().serveur.format
+    },
+    get formatEmbed() {
+      return active().serveur.formatEmbed
+    },
+    get formatCarte() {
+      return active().serveur.formatCarte
+    },
     get aucunRole() {
       return active().serveur.aucunRole
     },

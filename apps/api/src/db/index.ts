@@ -79,6 +79,8 @@ const MIGRATIONS: string[] = [
     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  // 3 — présentation des messages Discord : embed classique ou carte (Components V2).
+  `ALTER TABLE subscriptions ADD COLUMN format TEXT NOT NULL DEFAULT 'embed' CHECK (format IN ('embed', 'card'));`,
 ]
 
 export const openDatabase = (path: string): Database => {
