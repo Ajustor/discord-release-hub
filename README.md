@@ -45,7 +45,7 @@ Commandes slash : `/latest project:<slug>` (avec autocomplétion) et `/config` (
 | `GET` | `/api/guilds` | session | Serveurs administrables + présence du bot |
 | `GET` | `/api/guilds/:id` | session + `MANAGE_GUILD` | Salons et rôles disponibles |
 | `GET`/`PUT` | `/api/guilds/:id/subscriptions` | session + `MANAGE_GUILD` | Lecture / remplacement des abonnements |
-| `GET` | `/api/artifacts?project_slug&kind&version&page&page_size` | public¹ | Galerie paginée |
+| `GET` | `/api/artifacts?project_slug&kind&version&sort&page&page_size` | public¹ | Galerie paginée ; `sort=recent` (défaut) ou `project` (par projet, puis version décroissante) |
 | `GET` | `/api/artifacts/:id/download[?download=true]` | public¹ | Fichier, `Content-Type` d'origine |
 | `GET` | `/api/projects` | public¹ | Projets connus |
 | `GET` | `/api/auth/login` · `/callback` · `/me` · `POST /logout` | — | OAuth2 Discord |

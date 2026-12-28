@@ -41,3 +41,23 @@ test('configuration : lien public et admins', () => {
   expect(ctx.config.webhookPublicUrl).toBe('https://hooks.example.test')
   expect(ctx.config.adminUserIds).toEqual([])
 })
+
+test('ordre de branchement : liens et abonnements, inchangé quand on rebranche', () => {
+  const lier = (nom: string, api_key_id = 'k') =>
+    ctx.repo.upsertGitHubLink({ repo_full_name: `o/${nom}`, installation_id: 7, project_slug: nom, api_key_id, pr_url: null })
+  for (const nom of ['zeta', 'alpha', 'milieu']) lier(nom)
+  lier('zeta', 'k2')
+  expect(ctx.repo.listGitHubLinks().map((l) => l.project_slug)).toEqual(['zeta', 'alpha', 'milieu'])
+
+  ctx.repo.upsertGuild('g', 'G')
+  const saved = ctx.repo.replaceSubscriptions(
+    'g',
+    ['b-libre', 'alpha', 'a-libre', '*', 'milieu', 'zeta'].map((project_slug) => ({
+      project_slug,
+      channel_id: 'c',
+      event_type: 'release' as const,
+      enabled: true,
+    })),
+  )
+  expect(saved.map((s) => s.project_slug)).toEqual(['*', 'zeta', 'alpha', 'milieu', 'a-libre', 'b-libre'])
+})

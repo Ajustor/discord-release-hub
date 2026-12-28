@@ -14,7 +14,9 @@
     "report": "bun run build.ts --report"
   },
   "dependencies": {
-    "@ajustor/speedster": "latest"
+    "@ajustor/speedster": "latest",
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.4"
   },
   "devDependencies": {
     "@types/bun": "latest",
