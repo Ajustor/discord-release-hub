@@ -1,6 +1,7 @@
 <script lang="ts">
   import { effect } from '@ajustor/speedster'
   import { useRouter } from '@ajustor/speedster/router'
+  import Changelog from '../../components/Changelog.spd'
   import { api, ErreurApi, urlConnexion, type Artefact } from '../../lib/api.ts'
 
   const TAILLE_PAGE = 24
@@ -28,14 +29,21 @@
     router.navigate(`/galerie${qs ? `?${qs}` : ''}`, { replace: true })
   }
 
-  let controleur: AbortController | null = null
+  // Annule la requête précédente. L'état vit dans une fermeture, donc hors du système réactif :
+  // l'effet qui charge la galerie le lit et l'écrit, et se relancerait sinon en boucle.
+  const nouvelleRequete = (() => {
+    let precedente: AbortController | null = null
+    return () => {
+      precedente?.abort()
+      precedente = new AbortController()
+      return precedente
+    }
+  })()
 
   const charger = async (recherche: string) => {
-    controleur?.abort()
-    const courant = new AbortController()
-    controleur = courant
+    const courant = nouvelleRequete()
     const source = new URLSearchParams(recherche)
-    const requete = new URLSearchParams({ page_size: String(TAILLE_PAGE), page: source.get('page') ?? '1' })
+    const requete = new URLSearchParams({ sort: 'project', page_size: String(TAILLE_PAGE), page: source.get('page') ?? '1' })
     for (const [depuis, vers] of [['project', 'project_slug'], ['version', 'version'], ['kind', 'kind']] as const) {
       const valeur = source.get(depuis)
       if (valeur) requete.set(vers, valeur)
@@ -78,6 +86,31 @@
     })
   }
 
+  interface GroupeVersion {
+    version: string
+    notes: Artefact[]
+    captures: Artefact[]
+  }
+
+  // L'API renvoie la page déjà triée par projet puis version : il suffit de couper aux changements.
+  const groupes = () => {
+    const parProjet: { projet: string; versions: GroupeVersion[] }[] = []
+    for (const element of elements) {
+      let groupe = parProjet.at(-1)
+      if (groupe?.projet !== element.project_slug) {
+        groupe = { projet: element.project_slug, versions: [] }
+        parProjet.push(groupe)
+      }
+      let version = groupe.versions.at(-1)
+      if (version?.version !== element.version) {
+        version = { version: element.version, notes: [], captures: [] }
+        groupe.versions.push(version)
+      }
+      ;(element.kind === 'release_note' ? version.notes : version.captures).push(element)
+    }
+    return parProjet
+  }
+
   const taille = (octets: number): string =>
     octets < 1024 * 1024 ? `${(octets / 1024).toFixed(0)} Kio` : `${(octets / 1024 / 1024).toFixed(1)} Mio`
 
@@ -118,29 +151,44 @@
 {:else if charge && elements.length === 0}
   <p>{t.galerie.vide}</p>
 {:else}
-  <ul class="grille">
-    {#each elements as element (element.id)}
-      <li>
-        {#if element.kind === 'screenshot'}
-          <a href={element.download_url} target="_blank" rel="noopener" class="vignette">
-            <img
-              src={element.download_url}
-              alt={t.galerie.alt({ projet: element.project_slug, version: element.version })}
-              loading="lazy"
-            />
-          </a>
-        {:else}
-          <a href={element.download_url} target="_blank" rel="noopener" class="vignette note">📝 {t.galerie.note}</a>
+  {#each groupes() as groupe (groupe.projet)}
+    <section class="projet">
+      <h2>{groupe.projet}</h2>
+      {#each groupe.versions as v (v.version)}
+        <h3>{v.version}</h3>
+        {#each v.notes as note, i (note.id)}
+          <!-- Version annoncée plusieurs fois : seule la note la plus récente est dépliée. -->
+          <details class="note" open={i === 0}>
+            <summary>{t.galerie.note}{note.title && note.title !== v.version ? ` — ${note.title}` : ''}</summary>
+            <div class="corps"><Changelog url={note.download_url} /></div>
+            <p class="pied">
+              {date(note.created_at)} · <a href="{note.download_url}?download=true" download>{t.galerie.telecharger}</a>
+            </p>
+          </details>
+        {/each}
+        {#if v.captures.length > 0}
+          <ul class="grille">
+            {#each v.captures as element (element.id)}
+              <li>
+                <a href={element.download_url} target="_blank" rel="noopener" class="vignette">
+                  <img
+                    src={element.download_url}
+                    alt={t.galerie.alt({ projet: element.project_slug, version: element.version })}
+                    loading="lazy"
+                  />
+                </a>
+                <div class="meta">
+                  <strong>{element.title ?? element.project_slug}</strong>
+                  <span>{date(element.created_at)} · {taille(element.size_bytes)}</span>
+                  <a href="{element.download_url}?download=true" download>{t.galerie.telecharger}</a>
+                </div>
+              </li>
+            {/each}
+          </ul>
         {/if}
-        <div class="meta">
-          <strong>{element.title ?? element.project_slug}</strong>
-          <span><code>{element.project_slug}</code> · <code>{element.version}</code></span>
-          <span>{date(element.created_at)} · {taille(element.size_bytes)}</span>
-          <a href="{element.download_url}?download=true" download>{t.galerie.telecharger}</a>
-        </div>
-      </li>
-    {/each}
-  </ul>
+      {/each}
+    </section>
+  {/each}
 
   {#if pages() > 1}
     <nav class="pagination" aria-label={t.galerie.page({ page: page(), pages: pages() })}>
@@ -206,6 +254,24 @@
     font-size: 0.875rem;
   }
 
+  .projet + .projet {
+    margin-top: 2.5rem;
+  }
+
+  h2 {
+    margin: 0;
+    padding-bottom: 0.375rem;
+    border-bottom: 1px solid var(--bordure);
+    font-size: 1.375rem;
+    overflow-wrap: anywhere;
+  }
+
+  h3 {
+    margin: 1.25rem 0 0.75rem;
+    font-size: 1.125rem;
+    overflow-wrap: anywhere;
+  }
+
   .grille {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
@@ -237,7 +303,27 @@
   }
 
   .note {
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    background: var(--fond-doux);
+    border: 1px solid var(--bordure);
+    border-radius: var(--rayon);
+  }
+
+  .note summary {
+    cursor: pointer;
     font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .note .corps {
+    margin-top: 0.75rem;
+  }
+
+  .note .pied {
+    margin-top: 1rem;
+    color: var(--texte-doux);
+    font-size: 0.875rem;
   }
 
   .meta {

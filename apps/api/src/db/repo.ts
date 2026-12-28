@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite'
+import { compareGroups, type VersionGroup } from '../services/versions.ts'
 
 export type EventType = 'release' | 'screenshot' | 'alert'
 /** Présentation du message Discord : embed classique ou carte (Components V2). */
@@ -68,6 +69,8 @@ export interface ArtifactFilter {
   project_slug?: string | undefined
   kind?: ArtifactKind | undefined
   version?: string | undefined
+  /** `recent` (défaut) : date décroissante ; `project` : par projet, puis par version. */
+  sort?: 'recent' | 'project' | undefined
   limit: number
   offset: number
 }
@@ -105,9 +108,16 @@ export const createRepo = (db: Database) => ({
   },
 
   // ── subscriptions ─────────────────────────────────────────────────────────
+  /** « * » d'abord, puis les projets dans l'ordre de branchement de leur dépôt, puis les autres par nom. */
   listSubscriptions(guildId: string): Subscription[] {
     const rows = db
-      .query('SELECT * FROM subscriptions WHERE guild_id = ? ORDER BY project_slug, event_type')
+      .query(
+        `SELECT s.* FROM subscriptions s
+         LEFT JOIN (SELECT project_slug, MIN(created_at) AS linked_at, MIN(rowid) AS link_rowid
+                    FROM github_links GROUP BY project_slug) l ON l.project_slug = s.project_slug
+         WHERE s.guild_id = ?
+         ORDER BY s.project_slug <> '*', l.linked_at IS NULL, l.linked_at, l.link_rowid, s.project_slug, s.event_type`,
+      )
       .all(guildId) as SubscriptionRow[]
     return rows.map(toSubscription)
   },
@@ -172,6 +182,33 @@ export const createRepo = (db: Database) => ({
     }
     const clause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
     const { total } = db.query(`SELECT COUNT(*) AS total FROM artifacts ${clause}`).get(params) as { total: number }
+
+    if (filter.sort === 'project') {
+      // SQLite ne sait pas ordonner des numéros de version : on trie les groupes ici, puis on ne lit
+      // que les lignes des groupes qui recoupent la page demandée.
+      const groups = db
+        .query(
+          `SELECT project_slug, version, COUNT(*) AS count, MAX(created_at) AS last_at
+           FROM artifacts ${clause} GROUP BY project_slug, version`,
+        )
+        .all(params) as VersionGroup[]
+      const rows = db.query(
+        `SELECT * FROM artifacts WHERE project_slug = $project_slug AND version = $version ${filter.kind ? 'AND kind = $kind' : ''}
+         ORDER BY kind, created_at DESC, rowid DESC LIMIT $limit OFFSET $offset`,
+      )
+      const items: Artifact[] = []
+      let skip = filter.offset
+      for (const { project_slug, version, count } of groups.sort(compareGroups)) {
+        if (items.length >= filter.limit) break
+        if (skip < count) {
+          const kind: Record<string, string> = filter.kind ? { kind: filter.kind } : {}
+          items.push(...(rows.all({ project_slug, version, ...kind, limit: filter.limit - items.length, offset: skip }) as Artifact[]))
+        }
+        skip = Math.max(0, skip - count)
+      }
+      return { items, total }
+    }
+
     const items = db
       .query(`SELECT * FROM artifacts ${clause} ORDER BY created_at DESC, rowid DESC LIMIT $limit OFFSET $offset`)
       .all({ ...params, limit: filter.limit, offset: filter.offset }) as Artifact[]
@@ -271,8 +308,9 @@ export const createRepo = (db: Database) => ({
     })()
   },
 
+  /** Dans l'ordre de branchement (rebrancher un dépôt ne change pas sa place). */
   listGitHubLinks(): GitHubLink[] {
-    return db.query('SELECT * FROM github_links ORDER BY repo_full_name').all() as GitHubLink[]
+    return db.query('SELECT * FROM github_links ORDER BY created_at, rowid').all() as GitHubLink[]
   },
 
   getGitHubLink(repoFullName: string): GitHubLink | null {

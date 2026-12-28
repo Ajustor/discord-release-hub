@@ -1,0 +1,30 @@
+<script lang="ts">
+  import { rendreMarkdown } from '../lib/markdown.ts'
+
+  /** Adresse du fichier Markdown de la note de version. */
+  export let url: string
+
+  let html = ''
+  let erreur = ''
+
+  const charger = async () => {
+    try {
+      const reponse = await fetch(url)
+      if (!reponse.ok) throw new Error(`${reponse.status} ${reponse.statusText}`)
+      // Première ligne « # titre » ajoutée par l'API : le titre est déjà affiché par la page.
+      html = rendreMarkdown((await reponse.text()).replace(/^# .*\n+/, ''))
+    } catch (e) {
+      erreur = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  void charger()
+</script>
+
+{#if erreur}
+  <p role="alert">{t.app.erreur({ message: erreur })}</p>
+{:else if html}
+  <div class="changelog">{@html html}</div>
+{:else}
+  <p>{t.app.chargement}</p>
+{/if}

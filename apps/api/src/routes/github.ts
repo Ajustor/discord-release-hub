@@ -94,8 +94,13 @@ export const githubRoutes = (ctx: AppContext) => {
         set.status = 409
         return { error: 'not_configured' }
       }
-      const links = new Map(ctx.repo.listGitHubLinks().map((l) => [l.repo_full_name, l]))
-      return (await ctx.github.listRepositories(app)).map((r) => {
+      const links = new Map(ctx.repo.listGitHubLinks().map((l, rank) => [l.repo_full_name, { ...l, rank }]))
+      const rank = (r: { full_name: string }) => links.get(r.full_name)?.rank ?? links.size
+      // Dépôts branchés d'abord, dans l'ordre de branchement, puis les autres par nom.
+      const repos = (await ctx.github.listRepositories(app)).sort(
+        (a, b) => rank(a) - rank(b) || a.full_name.localeCompare(b.full_name),
+      )
+      return repos.map((r) => {
         const link = links.get(r.full_name)
         return { ...r, linked: Boolean(link), pr_url: link?.pr_url ?? null, project_slug: link?.project_slug ?? null }
       })

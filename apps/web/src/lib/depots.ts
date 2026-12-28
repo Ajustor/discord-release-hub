@@ -20,11 +20,12 @@ export const slugParDefaut = (depot: DepotGitHub): string =>
 /**
  * Dépôts proposés comme projets, chacun avec un slug distinct : les dépôts branchés gardent le leur,
  * un homonyme d'un autre propriétaire reçoit « propriétaire-dépôt ».
+ * L'ordre est celui de l'API : dépôts branchés dans l'ordre de branchement, puis les autres.
  */
 export const choixDepots = (depots: DepotGitHub[]): ChoixDepot[] => {
   const pris = new Set<string>()
   const choix: ChoixDepot[] = []
-  for (const depot of [...depots].sort((a, b) => Number(b.linked) - Number(a.linked))) {
+  for (const depot of depots) {
     let slug = slugParDefaut(depot)
     if (pris.has(slug)) slug = depot.linked ? '' : normaliser(depot.full_name.replace('/', '-'))
     if (!slug || pris.has(slug)) continue
@@ -32,5 +33,5 @@ export const choixDepots = (depots: DepotGitHub[]): ChoixDepot[] => {
     const [proprietaire = '', nom = ''] = depot.full_name.split('/')
     choix.push({ slug, libelle: `${nom} — ${proprietaire}`, depot })
   }
-  return choix.sort((a, b) => a.libelle.localeCompare(b.libelle))
+  return choix
 }

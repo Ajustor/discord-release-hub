@@ -22,6 +22,7 @@ export const artifactRoutes = (ctx: AppContext) =>
           project_slug: query.project_slug,
           kind: query.kind,
           version: query.version,
+          sort: query.sort,
           limit: pageSize,
           offset: (page - 1) * pageSize,
         })
@@ -32,6 +33,7 @@ export const artifactRoutes = (ctx: AppContext) =>
           project_slug: t.Optional(t.String({ maxLength: 64 })),
           kind: t.Optional(t.Union([t.Literal('screenshot'), t.Literal('release_note')])),
           version: t.Optional(t.String({ maxLength: 64 })),
+          sort: t.Optional(t.Union([t.Literal('recent'), t.Literal('project')])),
           page: t.Optional(t.Numeric({ minimum: 1 })),
           page_size: t.Optional(t.Numeric({ minimum: 1, maximum: 100 })),
         }),

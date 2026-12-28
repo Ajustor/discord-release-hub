@@ -249,3 +249,13 @@ test('l’état expose PUBLIC_URL (la création de l’app doit partir de cette 
   ctx = createTestContext()
   expect(await (await call('GET', '/api/github')).json()).toMatchObject({ public_url: 'https://hub.example.test' })
 })
+
+test('dépôts : branchés d’abord, dans l’ordre de branchement, puis les autres par nom', async () => {
+  ctx = createTestContext()
+  configurer()
+  ctx.context.github.listRepositories = async () =>
+    ['o/d', 'o/b', 'o/a', 'o/c'].map((full_name) => ({ full_name, installation_id: 7, default_branch: 'main', private: false }))
+  for (const nom of ['c', 'b']) await call('POST', '/api/github/connect', { body: { repo: `o/${nom}`, project_slug: nom } })
+  const depots = (await (await call('GET', '/api/github/repos')).json()) as { full_name: string }[]
+  expect(depots.map((d) => d.full_name)).toEqual(['o/c', 'o/b', 'o/a', 'o/d'])
+})
