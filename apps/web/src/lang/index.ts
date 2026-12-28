@@ -99,12 +99,41 @@ export const t: Catalogue = {
     get projet() {
       return active().serveur.projet
     },
+    get choisirProjet() {
+      return active().serveur.choisirProjet
+    },
+    get tousProjets() {
+      return active().serveur.tousProjets
+    },
+    get groupeDepots() {
+      return active().serveur.groupeDepots
+    },
+    get groupeProjets() {
+      return active().serveur.groupeProjets
+    },
+    get autreProjet() {
+      return active().serveur.autreProjet
+    },
+    get nomProjet() {
+      return active().serveur.nomProjet
+    },
+    depotNonBranche: (...values) => active().serveur.depotNonBranche(...values),
+    aideNonBranche: (...values) => active().serveur.aideNonBranche(...values),
+    get brancherDepot() {
+      return active().serveur.brancherDepot
+    },
+    get branchementEnCours() {
+      return active().serveur.branchementEnCours
+    },
+    depotBranche: (...values) => active().serveur.depotBranche(...values),
+    depotsIndisponibles: (...values) => active().serveur.depotsIndisponibles(...values),
     get type() {
       return active().serveur.type
     },
     get salon() {
       return active().serveur.salon
     },
+    salonForum: (...values) => active().serveur.salonForum(...values),
     get role() {
       return active().serveur.role
     },
@@ -116,6 +145,15 @@ export const t: Catalogue = {
     },
     get modeleAide() {
       return active().serveur.modeleAide
+    },
+    get format() {
+      return active().serveur.format
+    },
+    get formatEmbed() {
+      return active().serveur.formatEmbed
+    },
+    get formatCarte() {
+      return active().serveur.formatCarte
     },
     get aucunRole() {
       return active().serveur.aucunRole

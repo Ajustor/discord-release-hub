@@ -32,12 +32,28 @@ export interface Catalogue {
     readonly retour: string
     readonly aide: string
     readonly projet: string
+    readonly choisirProjet: string
+    readonly tousProjets: string
+    readonly groupeDepots: string
+    readonly groupeProjets: string
+    readonly autreProjet: string
+    readonly nomProjet: string
+    readonly depotNonBranche: (values: { readonly depot: string | number }) => string
+    readonly aideNonBranche: (values: { readonly depot: string | number }) => string
+    readonly brancherDepot: string
+    readonly branchementEnCours: string
+    readonly depotBranche: (values: { readonly depot: string | number }) => string
+    readonly depotsIndisponibles: (values: { readonly message: string | number }) => string
     readonly type: string
     readonly salon: string
+    readonly salonForum: (values: { readonly nom: string | number }) => string
     readonly role: string
     readonly actif: string
     readonly modele: string
     readonly modeleAide: string
+    readonly format: string
+    readonly formatEmbed: string
+    readonly formatCarte: string
     readonly aucunRole: string
     readonly ajouter: string
     readonly retirer: string

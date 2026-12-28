@@ -80,6 +80,7 @@ test('plus de 10 captures → messages découpés, ping une seule fois', () => {
       ping_role_id: '42',
       enabled: true,
       template_json: '{"title":"{project} {version}"}',
+      format: 'embed',
     },
     { project_slug: 'p', kind: 'screenshot', version: '3', title: 't', images },
     'https://hub',

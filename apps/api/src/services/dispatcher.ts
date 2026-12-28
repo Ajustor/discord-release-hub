@@ -17,16 +17,35 @@ export interface OutgoingEmbed {
   timestamp: string
 }
 
+/** Carte Discord (Components V2) : un conteneur coloré regroupant texte, captures et bouton. */
+export interface OutgoingCard {
+  color: number
+  /** Blocs de texte Markdown, dans l'ordre d'affichage. */
+  texts: string[]
+  /** Noms des pièces jointes affichées en galerie. */
+  images: string[]
+  meta?: string | undefined
+  link?: { label: string; url: string } | undefined
+}
+
 export interface OutgoingMessage {
   channelId: string
+  /** Salon forum : titre du post à créer, et mots-clés pour choisir ses tags. */
+  post: { title: string; tags: string[] }
   content?: string | undefined
   allowedRoleIds: string[]
   embeds: OutgoingEmbed[]
+  /** Si présente, le message est envoyé en Components V2 et `embeds` est vide. */
+  card?: OutgoingCard | undefined
   files: OutgoingFile[]
 }
 
 export interface Notifier {
-  send(message: OutgoingMessage): Promise<void>
+  /**
+   * Envoie le message. Dans un salon forum, crée un post et renvoie l'identifiant de son fil,
+   * où doivent aller les messages suivants du même événement.
+   */
+  send(message: OutgoingMessage): Promise<string | undefined>
 }
 
 export interface IngestEvent {
@@ -82,9 +101,21 @@ const LABELS: Record<EventType, string> = {
   alert: '⚠️ Alerte',
 }
 
+/** Noms de tags de forum reconnus pour chaque type d'événement. */
+const TAGS: Record<EventType, string[]> = {
+  release: ['release', 'releases', 'version', 'nouvelle version'],
+  screenshot: ['screenshot', 'screenshots', 'capture', 'captures'],
+  alert: ['alert', 'alerts', 'alerte', 'alertes'],
+}
+
 /** Discord : 10 pièces jointes et 10 embeds max par message, description ≤ 4096. */
 const MAX_FILES_PER_MESSAGE = 10
 const MAX_DESCRIPTION = 4000
+const MAX_POST_TITLE = 100
+/** Components V2 : 4000 caractères de texte au total par message, URL de bouton ≤ 512. */
+const MAX_CARD_TEXT = 4000
+const MAX_CARD_CONTENT = 1500
+const MAX_BUTTON_URL = 512
 
 export interface Template {
   title?: string
@@ -145,8 +176,49 @@ export const buildMessages = (sub: Subscription, event: IngestEvent, publicUrl: 
   for (let i = 0; i < files.length; i += MAX_FILES_PER_MESSAGE) chunks.push(files.slice(i, i + MAX_FILES_PER_MESSAGE))
   if (chunks.length === 0) chunks.push([])
 
+  const title = truncate(template.title ? fill(template.title, event) : `${LABELS[event.kind]} — ${event.title}`, 256)
+  const color = template.color ?? COLORS[event.kind]
+
+  const defaultPostTitle = [`${event.project_slug} ${event.version}`, ...(event.title === event.version ? [] : [event.title])].join(' — ')
+  const post = {
+    title: truncate(
+      ((template.title && fill(template.title, event).trim()) || defaultPostTitle).replace(/\s+/g, ' '),
+      MAX_POST_TITLE,
+    ),
+    tags: [event.project_slug, ...TAGS[event.kind]],
+  }
+
+  if (sub.format === 'card') {
+    const intro = truncate(content, MAX_CARD_CONTENT)
+    const heading = `## ${title.replace(/\s+/g, ' ')}`
+    const meta = `-# ${[...fields.map((f) => `${f.name} ${f.value}`), `<t:${Math.floor(Date.now() / 1000)}:f>`].join(' · ')}`
+    // La limite porte sur l'ensemble des textes : le changelog prend ce qui reste.
+    const body = description?.trim()
+      ? truncate(description.trim(), MAX_CARD_TEXT - intro.length - heading.length - meta.length)
+      : ''
+    return chunks.map((chunk, i) => ({
+      channelId: sub.channel_id,
+      post,
+      content: i === 0 && intro ? intro : undefined,
+      allowedRoleIds: i === 0 && sub.ping_role_id ? [sub.ping_role_id] : [],
+      files: chunk,
+      embeds: [],
+      card: {
+        color,
+        texts: i === 0 ? [heading, body].filter(Boolean) : [],
+        images: chunk.map((f) => f.name),
+        meta: i === 0 ? meta : undefined,
+        link:
+          i === 0 && event.images.length > 0 && galleryUrl.length <= MAX_BUTTON_URL
+            ? { label: 'Voir la galerie', url: galleryUrl }
+            : undefined,
+      },
+    }))
+  }
+
   return chunks.map((chunk, i) => ({
     channelId: sub.channel_id,
+    post,
     content: i === 0 && content ? content : undefined,
     allowedRoleIds: i === 0 && sub.ping_role_id ? [sub.ping_role_id] : [],
     files: chunk,
@@ -154,9 +226,9 @@ export const buildMessages = (sub: Subscription, event: IngestEvent, publicUrl: 
       i === 0
         ? [
             {
-              title: truncate(template.title ? fill(template.title, event) : `${LABELS[event.kind]} — ${event.title}`, 256),
+              title,
               description: description ? truncate(description, MAX_DESCRIPTION) : undefined,
-              color: template.color ?? COLORS[event.kind],
+              color,
               url: event.images.length > 0 ? galleryUrl : undefined,
               imageAttachment: chunk[0]?.name,
               fields,
@@ -181,9 +253,12 @@ export const createDispatcher = (deps: {
     let failed = 0
     await Promise.all(
       subs.map(async (sub) => {
-        for (const message of buildMessages(sub, event, deps.publicUrl)) {
+        const messages = buildMessages(sub, event, deps.publicUrl)
+        let threadId: string | undefined
+        for (const [i, message] of messages.entries()) {
           try {
-            await deps.notifier.send(message)
+            const created = await deps.notifier.send(threadId ? { ...message, channelId: threadId } : message)
+            threadId ??= created
             delivered++
           } catch (error) {
             failed++
@@ -191,6 +266,11 @@ export const createDispatcher = (deps: {
               `[dispatch] échec guild=${sub.guild_id} channel=${sub.channel_id}:`,
               error instanceof Error ? error.message : error,
             )
+            // Sans le message principal, la suite n'a pas de sens (et créerait d'autres posts dans un forum).
+            if (i === 0) {
+              failed += messages.length - 1
+              break
+            }
           }
         }
       }),

@@ -33,7 +33,7 @@ Sans `DISCORD_TOKEN`, l'API démarre quand même : les webhooks sont stockés ma
 1. <https://discord.com/developers/applications> → *New Application*.
 2. **Bot** : copier le token → `DISCORD_TOKEN`. Aucun intent privilégié n'est requis.
 3. **OAuth2** : copier *Client ID* / *Client Secret* → `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`, et ajouter le redirect `${PUBLIC_URL}/api/auth/callback`.
-4. Inviter le bot : le lien est proposé dans l'UI pour chaque serveur où il est absent (permissions : voir/envoyer, liens intégrés, fichiers, mentionner les rôles).
+4. Inviter le bot : le lien est proposé dans l'UI pour chaque serveur où il est absent (permissions : voir/envoyer, envoyer dans les fils, liens intégrés, fichiers, mentionner les rôles).
 
 Commandes slash : `/latest project:<slug>` (avec autocomplétion) et `/config` (lien vers l'UI, réservé à « Gérer le serveur »). `DISCORD_DEV_GUILD_ID` les enregistre instantanément sur un serveur de test ; sinon l'enregistrement global peut prendre jusqu'à une heure.
 
@@ -75,6 +75,13 @@ Gestion des clés : `bun run apikey create <nom> | list | revoke <id>` (en prod 
 
 Un abonnement = (`project_slug`, `event_type`) → `channel_id`, avec `ping_role_id` optionnel. `project_slug = "*"` suit tous les projets. `template_json` personnalise l'embed : `{"title": "…", "description": "…", "content": "…", "color": 16711680}` avec les variables `{project}`, `{version}`, `{title}`, `{changelog}`, `{commit}`.
 
+`format` choisit la présentation du message :
+
+- `embed` (par défaut) : embed classique, avec la première capture en grand.
+- `card` : carte Discord (Components V2), avec titre, notes de version, galerie de toutes les captures et bouton vers la galerie web. Le même modèle JSON s'applique ; le texte total est limité à 4000 caractères par Discord, le changelog est tronqué au besoin.
+
+**Salons forum** : chaque événement crée un post, intitulé `projet version — titre` (ou selon `title` du modèle JSON). Les captures au-delà de 10 suivent dans le même post. Les tags du forum portant le nom du projet ou du type d'événement (`release`, `capture`, `alerte`…) sont appliqués ; si le forum exige un tag et qu'aucun ne correspond, le premier tag non réservé aux modérateurs est utilisé. Le bot doit avoir « Envoyer des messages dans les fils », sinon le forum n'apparaît pas dans la liste.
+
 Les abonnements actifs sont mis en cache mémoire ; chaque `PUT` invalide ce cache, donc **le webhook suivant utilise la nouvelle configuration sans redémarrage**.
 
 ## Connecteur GitHub
@@ -85,7 +92,7 @@ Brancher un dépôt GitHub en un clic depuis l'UI (onglet **GitHub**, réservé 
 2. **Créer l'app GitHub** : bouton dans l'UI ; GitHub crée une app privée sur votre compte (permissions : contents, pull requests, workflows, secrets, variables Actions — aucun webhook) et renvoie ses identifiants au Hub, qui ne garde que l'identifiant et la clé privée.
 3. **Installer sur des dépôts** : lien dans l'UI, choisir les dépôts sur GitHub.
 4. **Brancher** un dépôt : le Hub crée une clé d'API limitée à ce projet, pose le secret `RELEASE_HUB_KEY` et les variables `RELEASE_HUB_URL` / `RELEASE_HUB_PROJECT`, puis ouvre une PR `release-hub/annonce` ajoutant `.github/workflows/release-hub.yml` (annonce sur `release: published`). Le Hub ne fusionne jamais la PR.
-5. **Abonnement** : dans la page du serveur Discord, ajouter un abonnement au projet indiqué.
+5. **Abonnement** : dans la page du serveur Discord, ajouter un abonnement et choisir le dépôt dans la liste « Projet ». L'administrateur de l'instance y voit tous les dépôts accessibles et peut brancher sur place ceux qui ne le sont pas ; les autres utilisateurs voient les projets déjà connus et peuvent saisir un nom.
 
 **Débrancher** révoque la clé du dépôt ; **Supprimer la liaison** révoque toutes les clés (l'app reste à supprimer dans les réglages GitHub).
 

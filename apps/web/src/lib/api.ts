@@ -1,5 +1,7 @@
 export type EventType = 'release' | 'screenshot' | 'alert'
 
+export type FormatMessage = 'embed' | 'card'
+
 export interface Utilisateur {
   id: string
   username: string
@@ -34,7 +36,7 @@ export interface ServeurResume {
 export interface Salon {
   id: string
   name: string
-  type: 'text' | 'announcement'
+  type: 'text' | 'announcement' | 'forum'
 }
 
 export interface Role {
@@ -58,6 +60,7 @@ export interface Abonnement {
   ping_role_id: string | null
   enabled: boolean
   template_json: string | null
+  format: FormatMessage
 }
 
 export interface Artefact {
@@ -123,7 +126,7 @@ export const api = {
   manifesteGitHub: () => appel<{ action: string; manifest: string }>('/api/github/manifest', { method: 'POST' }),
   depotsGitHub: () => appel<DepotGitHub[]>('/api/github/repos'),
   brancher: (repo: string, project_slug: string) =>
-    appel<{ pr_url: string; project_slug: string }>('/api/github/connect', {
+    appel<{ pr_url: string | null; project_slug: string }>('/api/github/connect', {
       method: 'POST',
       body: JSON.stringify({ repo, project_slug }),
     }),
