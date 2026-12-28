@@ -14,10 +14,14 @@ import type { Repo } from '../db/repo.ts'
 import type { Notifier, OutgoingMessage } from '../services/dispatcher.ts'
 import type { Storage } from '../services/storage.ts'
 import { registerCommands, handleInteraction } from './commands.ts'
-import { toDiscordPayload } from './payload.ts'
+import { publish } from './publish.ts'
 import type { GuildDirectory } from './types.ts'
 
-const SENDABLE = new Set([ChannelType.GuildText, ChannelType.GuildAnnouncement])
+const SENDABLE = new Set([ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum])
+const CHANNEL_TYPES: Partial<Record<ChannelType, 'announcement' | 'forum'>> = {
+  [ChannelType.GuildAnnouncement]: 'announcement',
+  [ChannelType.GuildForum]: 'forum',
+}
 
 export interface DiscordBot extends Notifier, GuildDirectory {
   start(): Promise<void>
@@ -43,6 +47,8 @@ export const createDiscordBot = (deps: {
         PermissionFlagsBits.SendMessages,
         PermissionFlagsBits.EmbedLinks,
         PermissionFlagsBits.AttachFiles,
+        // Forum : les captures au-delà de 10 sont envoyées à la suite, dans le post.
+        ...(channel.type === ChannelType.GuildForum ? [PermissionFlagsBits.SendMessagesInThreads] : []),
       ]) ?? false
     )
   }
@@ -104,8 +110,7 @@ export const createDiscordBot = (deps: {
     // ── Notifier ────────────────────────────────────────────────────────────
     async send(message: OutgoingMessage) {
       const channel = await client.channels.fetch(message.channelId)
-      if (!channel || !channel.isSendable()) throw new Error(`Salon ${message.channelId} introuvable ou non textuel`)
-      await channel.send(toDiscordPayload(message))
+      return publish(channel, message)
     },
 
     // ── GuildDirectory ──────────────────────────────────────────────────────
@@ -118,7 +123,7 @@ export const createDiscordBot = (deps: {
       return [...guild.channels.cache.values()]
         .filter((c) => SENDABLE.has(c.type) && canSend(c))
         .sort((a, b) => ('rawPosition' in a && 'rawPosition' in b ? a.rawPosition - b.rawPosition : 0))
-        .map((c) => ({ id: c.id, name: c.name, type: c.type === ChannelType.GuildAnnouncement ? 'announcement' : 'text' }))
+        .map((c) => ({ id: c.id, name: c.name, type: CHANNEL_TYPES[c.type] ?? 'text' }))
     },
     roles(guildId) {
       const guild = client.guilds.cache.get(guildId)
@@ -135,6 +140,7 @@ export const createDiscordBot = (deps: {
         permissions: [
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.SendMessagesInThreads,
           PermissionFlagsBits.EmbedLinks,
           PermissionFlagsBits.AttachFiles,
           PermissionFlagsBits.MentionEveryone,

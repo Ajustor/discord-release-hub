@@ -1,10 +1,14 @@
 <script lang="ts">
   import { effect } from '@ajustor/speedster'
   import { useRouter } from '@ajustor/speedster/router'
-  import { api, ErreurApi, urlConnexion, type Abonnement, type EventType, type FormatMessage, type ServeurDetail } from '../../../lib/api.ts'
+  import { api, ErreurApi, urlConnexion, type Abonnement, type DepotGitHub, type EventType, type FormatMessage, type ServeurDetail } from '../../../lib/api.ts'
+  import { choixDepots } from '../../../lib/depots.ts'
+  import { utilisateur } from '../../../lib/session.ts'
 
   interface Ligne extends Abonnement {
     cle: number
+    /** Nom de projet saisi à la main plutôt que choisi dans la liste. */
+    libre: boolean
   }
 
   const router = useRouter()
@@ -15,6 +19,11 @@
   let erreur = ''
   let statut = ''
   let enCours = false
+  let depots: DepotGitHub[] = []
+  let projets: string[] = []
+  let avisDepots = ''
+  let branchement = ''
+  let branche: { depot: string; pr: string | null } | null = null
   // Clé locale des lignes : un simple compteur, sans état réactif.
   const nouvelleCle = (() => {
     let n = 0
@@ -32,7 +41,7 @@
     try {
       const [detail, abonnements] = await Promise.all([api.serveur(guildId), api.abonnements(guildId)])
       serveur = detail
-      lignes = abonnements.map((a) => ({ ...a, cle: nouvelleCle() }))
+      lignes = abonnements.map((a) => ({ ...a, cle: nouvelleCle(), libre: false }))
     } catch (e) {
       if (e instanceof ErreurApi && e.status === 401) {
         location.href = urlConnexion(`/serveurs/${guildId}`)
@@ -46,7 +55,60 @@
     void charger(id())
   })
 
-  const modifier = (cle: number, champ: Partial<Abonnement>) => {
+  const chargerDepots = async () => {
+    try {
+      depots = await api.depotsGitHub()
+      avisDepots = ''
+    } catch (e) {
+      // 409 : aucune app GitHub liée, il n'y a simplement rien à proposer.
+      if (e instanceof ErreurApi && e.status === 409) return
+      avisDepots = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  // Simple suggestion : sans cette liste, la saisie libre reste possible.
+  void api.projets().then(
+    (lus) => (projets = lus),
+    () => {},
+  )
+
+  // Les dépôts (y compris privés) ne sont visibles que de l'administrateur de l'instance.
+  effect(() => {
+    if (utilisateur()?.is_admin) void chargerDepots()
+  })
+
+  const AUTRE = '__autre'
+  const choix = () => choixDepots(depots)
+  // Projets déjà vus ou déjà utilisés par une ligne, hors dépôts listés à part.
+  const autresProjets = (): string[] => {
+    const listes = new Set(['', '*', ...choix().map((c) => c.slug)])
+    const connus = [...projets, ...lignes.filter((l) => !l.libre).map((l) => l.project_slug)]
+    return [...new Set(connus)].filter((p) => !listes.has(p)).sort()
+  }
+  const nonBranche = (ligne: Ligne): string => {
+    const trouve = ligne.libre ? undefined : choix().find((c) => c.slug === ligne.project_slug)
+    return trouve && !trouve.depot.linked ? trouve.depot.full_name : ''
+  }
+
+  const choisirProjet = (cle: number, projet: string) =>
+    modifier(cle, projet === AUTRE ? { libre: true, project_slug: '' } : { libre: false, project_slug: projet })
+
+  const brancher = async (depot: string, projet: string) => {
+    branchement = depot
+    branche = null
+    erreur = ''
+    try {
+      const { pr_url } = await api.brancher(depot, projet)
+      branche = { depot, pr: pr_url }
+      await chargerDepots()
+    } catch (e) {
+      erreur = e instanceof Error ? e.message : String(e)
+    } finally {
+      branchement = ''
+    }
+  }
+
+  const modifier = (cle: number, champ: Partial<Ligne>) => {
     lignes = lignes.map((l) => (l.cle === cle ? { ...l, ...champ } : l))
     statut = ''
   }
@@ -56,6 +118,7 @@
       ...lignes,
       {
         cle: nouvelleCle(),
+        libre: false,
         channel_id: serveur?.channels[0]?.id ?? '',
         project_slug: '',
         event_type: 'release',
@@ -77,13 +140,13 @@
     erreur = ''
     statut = t.serveur.enregistrement
     try {
-      const corps = lignes.map(({ cle: _, ...a }) => ({
+      const corps = lignes.map(({ cle: _, libre: __, ...a }) => ({
         ...a,
         project_slug: a.project_slug.trim(),
         template_json: a.template_json?.trim() ? a.template_json.trim() : null,
       }))
       const enregistres = await api.enregistrerAbonnements(id(), corps)
-      lignes = enregistres.map((a) => ({ ...a, cle: nouvelleCle() }))
+      lignes = enregistres.map((a) => ({ ...a, cle: nouvelleCle(), libre: false }))
       statut = t.serveur.enregistre
     } catch (e) {
       statut = ''
@@ -114,15 +177,40 @@
 
         <label>
           <span>{t.serveur.projet}</span>
-          <input
-            type="text"
-            required
-            pattern={MOTIF_PROJET}
-            placeholder="mon-mod"
-            value={ligne.project_slug}
-            on:input={(e) => modifier(ligne.cle, { project_slug: valeur(e) })}
-          />
+          <select required on:change={(e) => choisirProjet(ligne.cle, valeur(e))}>
+            <option value="" disabled selected={!ligne.libre && ligne.project_slug === ''}>{t.serveur.choisirProjet}</option>
+            <option value="*" selected={!ligne.libre && ligne.project_slug === '*'}>{t.serveur.tousProjets}</option>
+            {#if choix().length > 0}
+              <optgroup label={t.serveur.groupeDepots}>
+                {#each choix() as c (c.slug)}
+                  <option value={c.slug} selected={!ligne.libre && c.slug === ligne.project_slug}>{c.depot.linked ? c.libelle : t.serveur.depotNonBranche({ depot: c.libelle })}</option>
+                {/each}
+              </optgroup>
+            {/if}
+            {#if autresProjets().length > 0}
+              <optgroup label={t.serveur.groupeProjets}>
+                {#each autresProjets() as projet (projet)}
+                  <option value={projet} selected={!ligne.libre && projet === ligne.project_slug}>{projet}</option>
+                {/each}
+              </optgroup>
+            {/if}
+            <option value={AUTRE} selected={ligne.libre}>{t.serveur.autreProjet}</option>
+          </select>
         </label>
+
+        {#if ligne.libre}
+          <label>
+            <span>{t.serveur.nomProjet}</span>
+            <input
+              type="text"
+              required
+              pattern={MOTIF_PROJET}
+              placeholder="mon-mod"
+              value={ligne.project_slug}
+              on:input={(e) => modifier(ligne.cle, { project_slug: valeur(e) })}
+            />
+          </label>
+        {/if}
 
         <label>
           <span>{t.serveur.type}</span>
@@ -137,7 +225,7 @@
           <span>{t.serveur.salon}</span>
           <select required on:change={(e) => modifier(ligne.cle, { channel_id: valeur(e) })}>
             {#each serveur.channels as salon (salon.id)}
-              <option value={salon.id} selected={salon.id === ligne.channel_id}>#{salon.name}</option>
+              <option value={salon.id} selected={salon.id === ligne.channel_id}>{salon.type === 'forum' ? t.serveur.salonForum({ nom: salon.name }) : `#${salon.name}`}</option>
             {/each}
           </select>
         </label>
@@ -164,6 +252,19 @@
           <input type="checkbox" checked={ligne.enabled} on:change={(e) => modifier(ligne.cle, { enabled: coche(e) })} />
           <span>{t.serveur.actif}</span>
         </label>
+
+        {#if nonBranche(ligne)}
+          <div class="non-branche">
+            <p>{t.serveur.aideNonBranche({ depot: nonBranche(ligne) })}</p>
+            <button
+              type="button"
+              disabled={branchement !== ''}
+              on:click={() => brancher(nonBranche(ligne), ligne.project_slug)}
+            >
+              {branchement === nonBranche(ligne) ? t.serveur.branchementEnCours : t.serveur.brancherDepot}
+            </button>
+          </div>
+        {/if}
 
         <details class="modele">
           <summary>{t.serveur.modele}</summary>
@@ -192,6 +293,17 @@
 {/if}
 
 <p class="statut" role="status" aria-live="polite">{statut}</p>
+{#if branche}
+  <p role="status">
+    {t.serveur.depotBranche({ depot: branche.depot })}
+    {#if branche.pr}
+      <a href={branche.pr} target="_blank" rel="noopener">{t.github.voirPr}</a>
+    {/if}
+  </p>
+{/if}
+{#if avisDepots}
+  <p class="aide">{t.serveur.depotsIndisponibles({ message: avisDepots })}</p>
+{/if}
 {#if erreur}
   <p class="erreur" role="alert">{t.app.erreur({ message: erreur })}</p>
 {/if}
@@ -267,6 +379,20 @@
   textarea {
     font-family: ui-monospace, monospace;
     font-size: 0.8125rem;
+  }
+
+  .non-branche {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    font-size: 0.875rem;
+  }
+
+  .non-branche p {
+    flex: 1 1 18rem;
+    margin: 0;
   }
 
   .modele {

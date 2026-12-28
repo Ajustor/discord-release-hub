@@ -30,6 +30,8 @@ export interface OutgoingCard {
 
 export interface OutgoingMessage {
   channelId: string
+  /** Salon forum : titre du post à créer, et mots-clés pour choisir ses tags. */
+  post: { title: string; tags: string[] }
   content?: string | undefined
   allowedRoleIds: string[]
   embeds: OutgoingEmbed[]
@@ -39,7 +41,11 @@ export interface OutgoingMessage {
 }
 
 export interface Notifier {
-  send(message: OutgoingMessage): Promise<void>
+  /**
+   * Envoie le message. Dans un salon forum, crée un post et renvoie l'identifiant de son fil,
+   * où doivent aller les messages suivants du même événement.
+   */
+  send(message: OutgoingMessage): Promise<string | undefined>
 }
 
 export interface IngestEvent {
@@ -95,9 +101,17 @@ const LABELS: Record<EventType, string> = {
   alert: '⚠️ Alerte',
 }
 
+/** Noms de tags de forum reconnus pour chaque type d'événement. */
+const TAGS: Record<EventType, string[]> = {
+  release: ['release', 'releases', 'version', 'nouvelle version'],
+  screenshot: ['screenshot', 'screenshots', 'capture', 'captures'],
+  alert: ['alert', 'alerts', 'alerte', 'alertes'],
+}
+
 /** Discord : 10 pièces jointes et 10 embeds max par message, description ≤ 4096. */
 const MAX_FILES_PER_MESSAGE = 10
 const MAX_DESCRIPTION = 4000
+const MAX_POST_TITLE = 100
 /** Components V2 : 4000 caractères de texte au total par message, URL de bouton ≤ 512. */
 const MAX_CARD_TEXT = 4000
 const MAX_CARD_CONTENT = 1500
@@ -165,6 +179,15 @@ export const buildMessages = (sub: Subscription, event: IngestEvent, publicUrl: 
   const title = truncate(template.title ? fill(template.title, event) : `${LABELS[event.kind]} — ${event.title}`, 256)
   const color = template.color ?? COLORS[event.kind]
 
+  const defaultPostTitle = [`${event.project_slug} ${event.version}`, ...(event.title === event.version ? [] : [event.title])].join(' — ')
+  const post = {
+    title: truncate(
+      ((template.title && fill(template.title, event).trim()) || defaultPostTitle).replace(/\s+/g, ' '),
+      MAX_POST_TITLE,
+    ),
+    tags: [event.project_slug, ...TAGS[event.kind]],
+  }
+
   if (sub.format === 'card') {
     const intro = truncate(content, MAX_CARD_CONTENT)
     const heading = `## ${title.replace(/\s+/g, ' ')}`
@@ -175,6 +198,7 @@ export const buildMessages = (sub: Subscription, event: IngestEvent, publicUrl: 
       : ''
     return chunks.map((chunk, i) => ({
       channelId: sub.channel_id,
+      post,
       content: i === 0 && intro ? intro : undefined,
       allowedRoleIds: i === 0 && sub.ping_role_id ? [sub.ping_role_id] : [],
       files: chunk,
@@ -194,6 +218,7 @@ export const buildMessages = (sub: Subscription, event: IngestEvent, publicUrl: 
 
   return chunks.map((chunk, i) => ({
     channelId: sub.channel_id,
+    post,
     content: i === 0 && content ? content : undefined,
     allowedRoleIds: i === 0 && sub.ping_role_id ? [sub.ping_role_id] : [],
     files: chunk,
@@ -228,9 +253,12 @@ export const createDispatcher = (deps: {
     let failed = 0
     await Promise.all(
       subs.map(async (sub) => {
-        for (const message of buildMessages(sub, event, deps.publicUrl)) {
+        const messages = buildMessages(sub, event, deps.publicUrl)
+        let threadId: string | undefined
+        for (const [i, message] of messages.entries()) {
           try {
-            await deps.notifier.send(message)
+            const created = await deps.notifier.send(threadId ? { ...message, channelId: threadId } : message)
+            threadId ??= created
             delivered++
           } catch (error) {
             failed++
@@ -238,6 +266,11 @@ export const createDispatcher = (deps: {
               `[dispatch] échec guild=${sub.guild_id} channel=${sub.channel_id}:`,
               error instanceof Error ? error.message : error,
             )
+            // Sans le message principal, la suite n'a pas de sens (et créerait d'autres posts dans un forum).
+            if (i === 0) {
+              failed += messages.length - 1
+              break
+            }
           }
         }
       }),

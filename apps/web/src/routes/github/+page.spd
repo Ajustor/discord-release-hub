@@ -1,6 +1,7 @@
 <script lang="ts">
   import { effect } from '@ajustor/speedster'
   import { api, type DepotGitHub, type EtatGitHub } from '../../lib/api.ts'
+  import { slugParDefaut } from '../../lib/depots.ts'
   import { utilisateur } from '../../lib/session.ts'
 
   const MOTIF_PROJET = /^[a-z0-9][a-z0-9._-]{0,63}$/
@@ -10,7 +11,7 @@
   let slugs: Record<string, string> = {}
   let enCours = ''
   let erreur = ''
-  let succes: { projet: string; pr: string } | null = null
+  let succes: { projet: string; pr: string | null } | null = null
   let recherche = ''
 
   // Filtre sur le nom du dépôt et le projet branché, sans tenir compte de la casse ni des accents.
@@ -26,8 +27,6 @@
   }
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
-  const slugParDefaut = (depot: DepotGitHub) =>
-    depot.project_slug ?? (depot.full_name.split('/')[1] ?? '').toLowerCase().replace(/[^a-z0-9._-]/g, '-')
 
   const charger = async () => {
     erreur = ''
@@ -129,7 +128,9 @@
   {#if succes}
     <p role="status" class="succes">
       {t.github.succes({ projet: succes.projet })}
-      <a href={succes.pr} target="_blank" rel="noopener">{t.github.voirPr}</a>
+      {#if succes.pr}
+        <a href={succes.pr} target="_blank" rel="noopener">{t.github.voirPr}</a>
+      {/if}
     </p>
   {/if}
 

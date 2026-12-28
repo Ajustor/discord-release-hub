@@ -2,7 +2,7 @@
 export interface GuildDirectory {
   isReady(): boolean
   hasGuild(guildId: string): boolean
-  channels(guildId: string): { id: string; name: string; type: 'text' | 'announcement' }[]
+  channels(guildId: string): { id: string; name: string; type: 'text' | 'announcement' | 'forum' }[]
   roles(guildId: string): { id: string; name: string; color: number }[]
   inviteUrl(): string | null
   /** Propriétaire de l'application Discord (ou membres de son équipe) ; vide tant que le bot n'est pas prêt. */

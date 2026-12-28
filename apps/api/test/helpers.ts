@@ -74,7 +74,10 @@ export const createTestContext = (overrides: Partial<Config> = {}, directoryOver
   const auth = createAuth({ repo, oauth, sessionTtlHours: config.sessionTtlHours })
   const dispatcher = createDispatcher({
     cache,
-    notifier: { send: async (m) => void sent.push(m) },
+    notifier: { send: async (m) => {
+        sent.push(m)
+        return undefined
+      } },
     publicUrl: config.publicUrl,
   })
   // Faux GitHub : enregistre chaque appel ; `fail` fait échouer l'étape nommée (ex. 'setVariable').
